@@ -11,7 +11,7 @@ private val VALID_MODES = setOf("hybrid", "race", "udp", "tls")
 
 fun buildSingBoxOutboundWhyNetBean(bean: WhyNetBean): SingBoxOptions.Outbound_WhyNetOptions {
     return SingBoxOptions.Outbound_WhyNetOptions().apply {
-        type = "whynet"
+        type = if (bean.isYNet2 == true) "ynet2" else "whynet"
         server = bean.serverAddress
         server_port = bean.serverPort
         if ((bean.udpPort ?: 0) in 1..65535 && bean.udpPort != bean.serverPort) {
@@ -59,15 +59,20 @@ fun WhyNetBean.toUri(): String {
     if ((downMbps ?: 0) > 0) {
         builder.addQueryParameter("down", downMbps.toString())
     }
-    return builder.toLink("whynet")
+    return builder.toLink(if (isYNet2 == true) "ynet2" else "whynet")
 }
 
 fun parseWhyNet(url: String): WhyNetBean {
     val trimmed = url.trim()
-    val link = trimmed.replaceFirst("whynet://", "https://").toHttpUrlOrNull() ?: error(
-        "invalid whynet link $url"
+    val y2 = trimmed.startsWith("ynet2://", ignoreCase = true)
+    val link = trimmed
+        .replaceFirst("ynet2://", "https://", ignoreCase = true)
+        .replaceFirst("whynet://", "https://", ignoreCase = true)
+        .toHttpUrlOrNull() ?: error(
+        "invalid whynet/ynet2 link $url"
     )
     return WhyNetBean().apply {
+        isYNet2 = y2
         serverAddress = link.host
         serverPort = link.port
         name = link.fragment ?: ""
@@ -83,8 +88,8 @@ fun parseWhyNet(url: String): WhyNetBean {
         } else {
             false
         }
-        upMbps = (link.queryParameter("up") ?: link.queryParameter("up_mbps"))?.toIntOrNull() ?: 0
-        downMbps = (link.queryParameter("down") ?: link.queryParameter("down_mbps"))?.toIntOrNull() ?: 0
+        upMbps = (link.queryParameter("upMbps") ?: link.queryParameter("up") ?: link.queryParameter("up_mbps"))?.toIntOrNull() ?: 0
+        downMbps = (link.queryParameter("downMbps") ?: link.queryParameter("down") ?: link.queryParameter("down_mbps"))?.toIntOrNull() ?: 0
         udpPort = (link.queryParameter("udpPort") ?: link.queryParameter("udp_port"))?.toIntOrNull()?.takeIf { it in 1..65535 } ?: 0
     }
 }

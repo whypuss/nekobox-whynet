@@ -220,8 +220,8 @@ suspend fun parseProxies(text: String): List<AbstractBean> {
             }.onFailure {
                 Logs.w(it)
             }
-        } else if (startsWith("whynet://")) {
-            Logs.d("Try parse whynet link: $this")
+        } else if (startsWith("whynet://") || startsWith("ynet2://")) {
+            Logs.d("Try parse whynet/ynet2 link: $this")
             runCatching {
                 entities.add(parseWhyNet(this))
             }.onFailure {

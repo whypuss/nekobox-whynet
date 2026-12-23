@@ -33,6 +33,7 @@ public class WhyNetBean extends AbstractBean {
     public Integer upMbps;
     public Integer downMbps;
     public Integer udpPort;
+    public Boolean isYNet2;
 
     @Override
     public void initializeDefaultValues() {
@@ -45,11 +46,12 @@ public class WhyNetBean extends AbstractBean {
         if (upMbps == null) upMbps = 0;
         if (downMbps == null) downMbps = 0;
         if (udpPort == null) udpPort = 0;
+        if (isYNet2 == null) isYNet2 = false;
     }
 
     @Override
     public void serialize(ByteBufferOutput output) {
-        output.writeInt(1);
+        output.writeInt(2);
         super.serialize(output);
         output.writeString(token);
         output.writeString(mode);
@@ -59,6 +61,7 @@ public class WhyNetBean extends AbstractBean {
         output.writeInt(upMbps);
         output.writeInt(downMbps);
         output.writeInt(udpPort);
+        output.writeBoolean(isYNet2 != null && isYNet2);
     }
 
     @Override
@@ -74,6 +77,11 @@ public class WhyNetBean extends AbstractBean {
         downMbps = input.readInt();
         if (version >= 1) {
             udpPort = input.readInt();
+        }
+        if (version >= 2) {
+            isYNet2 = input.readBoolean();
+        } else {
+            isYNet2 = false;
         }
     }
 

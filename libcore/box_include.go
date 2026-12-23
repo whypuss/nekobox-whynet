@@ -6,6 +6,7 @@ import (
 	"libcore/naive"
 	"libcore/snell"
 	"libcore/whynet"
+	"libcore/ynet2"
 
 	"github.com/sagernet/sing-box/adapter"
 	"github.com/sagernet/sing-box/adapter/endpoint"
@@ -83,6 +84,7 @@ func nekoboxAndroidOutboundRegistry() *outbound.Registry {
 	vless.RegisterOutbound(registry)
 	anytls.RegisterOutbound(registry)
 	whynet.RegisterOutbound(registry)
+	ynet2.RegisterOutbound(registry)
 	masque.RegisterOutbound(registry)
 	snell.RegisterOutbound(registry)
 	naive.RegisterOutbound(registry)

@@ -325,6 +325,20 @@ func (s *stealthPacketConn) mask1RTT(pkt []byte) {
 	}
 }
 
+func (s *stealthPacketConn) SetReadBuffer(bytes int) error {
+	if c, ok := s.PacketConn.(interface{ SetReadBuffer(int) error }); ok {
+		return c.SetReadBuffer(bytes)
+	}
+	return nil
+}
+
+func (s *stealthPacketConn) SetWriteBuffer(bytes int) error {
+	if c, ok := s.PacketConn.(interface{ SetWriteBuffer(int) error }); ok {
+		return c.SetWriteBuffer(bytes)
+	}
+	return nil
+}
+
 func (s *stealthPacketConn) WriteTo(p []byte, addr net.Addr) (int, error) {
 	if len(p) == 0 {
 		return 0, nil
@@ -508,6 +522,15 @@ func (c *ynet2Client) dialUDP(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	// Expand Android kernel UDP SO_RCVBUF/SO_SNDBUF (default ~208KB drops 5G download bursts!).
+	const sockBuf = 16 << 20
+	if sb, ok := rawPC.(interface {
+		SetReadBuffer(int) error
+		SetWriteBuffer(int) error
+	}); ok {
+		_ = sb.SetReadBuffer(sockBuf)
+		_ = sb.SetWriteBuffer(sockBuf)
+	}
 	raddr, err := net.ResolveUDPAddr("udp", dest.String())
 	if err != nil {
 		_ = rawPC.Close()
@@ -529,12 +552,13 @@ func (c *ynet2Client) dialUDP(ctx context.Context) error {
 		HandshakeIdleTimeout:           10 * time.Second,
 		MaxIdleTimeout:                 45 * time.Second,
 		KeepAlivePeriod:                15 * time.Second,
-		InitialPacketSize:              1280,
+		InitialPacketSize:              1252,
+		DisablePathMTUDiscovery:        false,
 		MaxIncomingStreams:             1024,
-		InitialStreamReceiveWindow:     4 << 20,
-		MaxStreamReceiveWindow:         16 << 20,
-		InitialConnectionReceiveWindow: 8 << 20,
-		MaxConnectionReceiveWindow:     24 << 20,
+		InitialStreamReceiveWindow:     8 << 20,
+		MaxStreamReceiveWindow:         32 << 20,
+		InitialConnectionReceiveWindow: 16 << 20,
+		MaxConnectionReceiveWindow:     64 << 20,
 		EnableDatagrams:                true,
 	}
 	t0 := time.Now()
@@ -547,7 +571,7 @@ func (c *ynet2Client) dialUDP(ctx context.Context) error {
 	if c.opts.UpMbps > 0 {
 		qconn.SetCongestionControl(hycong.NewBrutalSender(uint64(c.opts.UpMbps)*125_000, false, nil))
 	} else {
-		qconn.SetCongestionControl(bbr2.NewBbrSender(bbr2.DefaultClock{TimeFunc: time.Now}, congestion.ByteCount(1280), 32))
+		qconn.SetCongestionControl(bbr2.NewBbrSender(bbr2.DefaultClock{TimeFunc: time.Now}, congestion.ByteCount(1252), 32))
 	}
 	c.udpMu.Lock()
 	c.udpTr = tr
@@ -938,6 +962,7 @@ func (n *nativeStreamConn) Read(p []byte) (int, error) {
 	}
 	return n.stream.Read(p)
 }
+func (n *nativeStreamConn) CloseWrite() error                  { return n.stream.Close() }
 func (n *nativeStreamConn) Close() error                       { n.stream.CancelRead(0); return n.stream.Close() }
 func (n *nativeStreamConn) LocalAddr() net.Addr                { return &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)} }
 func (n *nativeStreamConn) RemoteAddr() net.Addr               { return &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)} }

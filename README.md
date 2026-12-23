@@ -1,14 +1,14 @@
 # NekoBox (macOS + Windows + OpenWrt + Android Unified)
 
-[![Build & Release NekoBox (macOS + Windows + OpenWrt + Android)](https://github.com/whypuss/nekobox/actions/workflows/build-whynet.yml/badge.svg)](https://github.com/whypuss/nekobox/actions/workflows/build-whynet.yml)
-[![Release](https://img.shields.io/github/v/release/whypuss/nekobox)](https://github.com/whypuss/nekobox/releases)
+[![Build & Release NekoBox (macOS + Windows + OpenWrt + Android)](https://github.com/whypuss/nekobox-whynet/actions/workflows/build-whynet.yml/badge.svg)](https://github.com/whypuss/nekobox-whynet/actions/workflows/build-whynet.yml)
+[![Release](https://img.shields.io/github/v/release/whypuss/nekobox-whynet)](https://github.com/whypuss/nekobox-whynet/releases)
 [![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-orange.svg)](LICENSE)
 
-統一倉庫管理的全平台代理客戶端，同時提供 **macOS（Universal / arm64 / x64）**、**Windows（amd64 / x86 / arm64）**、**OpenWrt 路由器（x86_64 / aarch64 / armv7 `.ipk` + `.tar.gz`）** 與 **Android APK**，全平台同步內建自研 **WhyNet v3.4.0（WhyBBRv3 + WhyTLS-Vision 0-RTT 直通 + BLAKE2b-256 掩碼 + ModeBond）**、**Cloudflare WARP MASQUE**、**Snell (v4–v6)**、**NaiveProxy (H2/H3 原生免插件)** 與 **AnyReality**。
+統一倉庫管理的全平台代理客戶端，同時提供 **macOS（Universal / arm64 / x64）**、**Windows（amd64 / x86 / arm64）**、**OpenWrt 路由器（x86_64 / aarch64 / armv7 `.ipk` + `.tar.gz`）** 與 **Android APK**，全平台同步內建自研 **WhyNet v4.1（RTT 智慧混合引擎 + WhyTLS-Vision 0-RTT 直通 + DPLPMTUD）**、全新一代 **YNet2 (`ynet2://`，0 字节外頭 AES-NI WhyUDP + 雙檔位熱連接池復用)**、**Cloudflare WARP MASQUE**、**Snell (v4–v6)**、**NaiveProxy (H2/H3 原生免插件)** 與 **AnyReality**。
 
 ## 下載安裝
 
-前往 [GitHub Releases](https://github.com/whypuss/nekobox/releases) 一次取得全平台最新安裝包：
+前往 [GitHub Releases](https://github.com/whypuss/nekobox-whynet/releases) 一次取得全平台最新安裝包：
 
 | 平台 | 安裝包 | 說明 |
 |---|---|---|
@@ -44,7 +44,8 @@ xattr -cr /Applications/Nekobox-Mac.app && open -a /Applications/Nekobox-Mac.app
 
 ### Android 端 (`app/` + `libcore/`)
 - **基於 MatsuriDayo/NekoBoxForAndroid 深度擴展**：
-  - **WhyNet v3.4.0**：與桌面/路由器端 100% 同步 WhyBBRv3 + WhyTLS-Vision + BLAKE2b-256 掩碼 + ModeBond
+  - **YNet2 (`ynet2://`, [whypuss/ynet2](https://github.com/whypuss/ynet2))**：全新一代零冗餘引擎，0 字节外頭 AES-NI WhyUDP + 雙檔位 WhyTLS-Vision 熱連接池復用 + 零分配 Ghost Gate
+  - **WhyNet v4.1 (`whynet://`)**：與桌面/路由器端 100% 同步 RTT 智慧混合引擎 + WhyTLS-Vision + BLAKE2b-256 掩碼 + DPLPMTUD
   - **Cloudflare WARP MASQUE (`type: masque`)**：原生 HTTP/3 `cf-connect-ip` + gVisor L3 雙棧，相容 `MASQUE-To-Clash-H3` YAML 一鍵匯入
   - **Snell (v4 / v5 / v6)**：原生內建 `sing-snell` 引擎
   - **NaiveProxy (原生免插件)**：直接內建於 `libcore`，免安裝外部插件 APK

@@ -323,8 +323,9 @@ type hybridClient struct {
 	udpLane  *lane   // Primary WhyUDP QUIC connection (datagrams + native streams)
 	udpLanes []*lane // Multi-QUIC WhyUDP pool (up to 2 distinct 5-tuple QUIC conns on >=640MiB hosts)
 
-	vision       *visionPool // Pre-warmed 0-RTT WhyTLS-Vision zero-framing direct TCP BBR pool
-	activeVision atomic.Int32
+	vision          *visionPool // Pre-warmed 0-RTT WhyTLS-Vision zero-framing direct TCP BBR pool
+	activeVision    atomic.Int32
+	visionCoolUntil atomic.Int64 // UnixNano cooldown after speculative Vision TCP dial failure
 
 	// Real-time EWMA goodput telemetry (updated every 500ms, zero time.Now() per packet!)
 	udpBytes      atomic.Uint64
@@ -1631,8 +1632,18 @@ func (c *hybridClient) openTCP(ctx context.Context, targetAddr string) (net.Conn
 		if ul.isMelted(tl) && (visionReady || tlsOK) {
 			useVision = true
 		} else if c.mode == ModeHybrid && udpMinRTT > 0 && udpMinRTT < 65*time.Millisecond {
-			useVision = true
-			allowColdVision = true
+			// Low-RTT turbo path: promote 0-RTT WhyTLS-Vision TCP BBR when the warm pool is
+			// ready (proving TCP works on this network) or already carrying active Vision flows
+			// without recent TCP failure. When the pool is cold (e.g. UrlTest / first request
+			// or TCP-blocked networks), stay on the already-connected WhyUDP lane in 0ms!
+			if visionReady {
+				useVision = true
+			} else if c.activeVision.Load() > 0 && time.Now().UnixNano() >= c.visionCoolUntil.Load() {
+				useVision = true
+				allowColdVision = true
+			} else if c.vision != nil && time.Now().UnixNano() >= c.visionCoolUntil.Load() {
+				c.vision.Prewarm(c.ctx, 4)
+			}
 		} else if c.mode == ModeHybrid && !whynetLowMemory() {
 			activeUDP := int(c.activeNative.Load())
 			activeVis := int(c.activeVision.Load())
@@ -1662,8 +1673,22 @@ func (c *hybridClient) openTCP(ctx context.Context, targetAddr string) (net.Conn
 		}
 
 		if useVision {
-			if conn, err := c.openVisionTCP(ctx, targetAddr, allowColdVision); err == nil {
+			vctx := ctx
+			var vcancel context.CancelFunc
+			if allowColdVision && udpOK {
+				// Bound speculative cold Vision TCP dial so a blocked/blackholed TCP path
+				// immediately falls back to the already-healthy WhyUDP lane instead of timing out!
+				vctx, vcancel = context.WithTimeout(ctx, 1200*time.Millisecond)
+			}
+			conn, verr := c.openVisionTCP(vctx, targetAddr, allowColdVision)
+			if vcancel != nil {
+				vcancel()
+			}
+			if verr == nil {
 				return conn, nil
+			}
+			if allowColdVision && udpOK && ctx.Err() == nil {
+				c.visionCoolUntil.Store(time.Now().Add(30 * time.Second).UnixNano())
 			}
 		}
 

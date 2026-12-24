@@ -51,6 +51,10 @@ func wrapStealthOOB(s *StealthPacketConn, base net.PacketConn) net.PacketConn {
 	var remoteAddr net.Addr
 	if rc, ok := u.(interface{ RemoteAddr() net.Addr }); ok {
 		remoteAddr = rc.RemoteAddr()
+		if ua, ok := remoteAddr.(*net.UDPAddr); ok && ua.IP != nil && ua.IP.To4() == nil {
+			// ipv4.PacketConn.ReadBatch is IPv4-only; skip on pure IPv6 sockets.
+			return s
+		}
 	}
 	b := &batchStealthPacketConn{
 		StealthPacketConn: s,

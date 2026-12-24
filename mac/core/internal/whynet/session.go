@@ -577,10 +577,19 @@ func (c *hybridClient) connect(ctx context.Context) error {
 	//   immediately launch WhyTLS so failover completes seamlessly!
 	var fallbackTimer *time.Timer
 	var fallbackCh <-chan time.Time
+	var udpGraceTimer *time.Timer
+	var udpGraceCh <-chan time.Time
+	defer func() {
+		if fallbackTimer != nil {
+			fallbackTimer.Stop()
+		}
+		if udpGraceTimer != nil {
+			udpGraceTimer.Stop()
+		}
+	}()
 	if wantUDP && !wantTLS {
 		fallbackTimer = time.NewTimer(250 * time.Millisecond)
 		fallbackCh = fallbackTimer.C
-		defer fallbackTimer.Stop()
 	}
 
 	for received < expected {
@@ -601,6 +610,13 @@ func (c *hybridClient) connect(ctx context.Context) error {
 				if r.k == laneUDP || !wantUDP || received >= expected {
 					goto connected
 				}
+				// WhyTLS connected first in hybrid/udp/race mode: give WhyUDP a short
+				// 150ms grace window, then return immediately so blocked/slow UDP never
+				// stalls connect() or NekoBox's 5s UrlTest!
+				if udpGraceTimer == nil {
+					udpGraceTimer = time.NewTimer(150 * time.Millisecond)
+					udpGraceCh = udpGraceTimer.C
+				}
 			}
 		case <-fallbackCh:
 			fallbackCh = nil
@@ -608,6 +624,8 @@ func (c *hybridClient) connect(ctx context.Context) error {
 				expected++
 				startTLS()
 			}
+		case <-udpGraceCh:
+			goto connected
 		case <-ctx.Done():
 			goto connected
 		}
@@ -1040,9 +1058,10 @@ func (c *hybridClient) attachSecondaryUDPLane(l *lane) {
 		evicted = alive[0]
 		alive = alive[1:]
 	}
+	primary := c.udpLane
 	c.udpLanes = alive
 	c.laneMu.Unlock()
-	if evicted != nil && evicted != l && evicted != c.udpLane {
+	if evicted != nil && evicted != l && evicted != primary {
 		_ = evicted.close()
 	}
 	go c.readLoop(l)
@@ -1054,6 +1073,7 @@ func (c *hybridClient) attachLane(l *lane) {
 		return
 	}
 	var evicted *lane
+	var evictedList []*lane
 	c.laneMu.Lock()
 	if l.kind == laneTLS {
 		alive := c.tlsLanes[:0]
@@ -1078,14 +1098,20 @@ func (c *hybridClient) attachLane(l *lane) {
 			}
 		}
 		alive = append([]*lane{l}, alive...)
-		if len(alive) > c.maxUDPLanes() {
-			alive = alive[:c.maxUDPLanes()]
+		if maxUDP := c.maxUDPLanes(); len(alive) > maxUDP {
+			evictedList = append(evictedList, alive[maxUDP:]...)
+			alive = alive[:maxUDP]
 		}
 		c.udpLanes = alive
 	}
 	c.laneMu.Unlock()
 	if evicted != nil && evicted != l {
 		_ = evicted.close()
+	}
+	for _, ex := range evictedList {
+		if ex != nil && ex != l && ex != evicted {
+			_ = ex.close()
+		}
 	}
 	go c.readLoop(l)
 	if l.quicConn != nil {
@@ -1117,13 +1143,11 @@ func (c *hybridClient) probeLoop() {
 				continue
 			}
 			// WhyUDP native QUIC lanes rely on quic-go's transport-level KeepAlivePeriod (15s)
-			// & MaxIdleTimeout (45s), which track BOTH upload & download ACKs natively and
-			// NEVER falsely kill an active 10s upload speedtest!
-			if l.kind == laneUDP && l.quicConn != nil {
-				continue
-			}
+			// & MaxIdleTimeout (45s) for liveness so active uploads are never falsely killed.
+			// Still send periodic TypePing probes so minRTT/RTT/melt-breaker state stay fresh!
+			isNativeQUIC := l.kind == laneUDP && l.quicConn != nil
 			idle := l.idleDuration()
-			if idle > silentTimeout {
+			if !isNativeQUIC && idle > silentTimeout {
 				_ = l.close()
 				continue
 			}
@@ -1857,6 +1881,7 @@ func (c *hybridClient) openFramedTCP(ctx context.Context, targetAddr string) (ne
 		StreamID: id,
 		Payload:  WrapPaddedPayload(enc, openPad),
 	}, false); err != nil {
+		st.bindLane(nil)
 		c.removeStream(id)
 		return nil, fmt.Errorf("%w: %v", errSessionBroken, err)
 	}
@@ -2041,8 +2066,11 @@ func (s *hybridStream) Write(p []byte) (int, error) {
 }
 
 func (s *hybridStream) CloseWrite() error {
+	if s.closed.Load() {
+		return nil
+	}
 	s.writeMu.Lock()
-	if s.writeDone {
+	if s.writeDone || s.closed.Load() {
 		s.writeMu.Unlock()
 		return nil
 	}
@@ -2072,8 +2100,8 @@ func (s *hybridStream) Close() error {
 
 func (s *hybridStream) LocalAddr() net.Addr                { return &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)} }
 func (s *hybridStream) RemoteAddr() net.Addr               { return &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)} }
-func (s *hybridStream) SetDeadline(t time.Time) error      { return nil }
-func (s *hybridStream) SetReadDeadline(t time.Time) error  { return nil }
+func (s *hybridStream) SetDeadline(t time.Time) error      { return s.SetReadDeadline(t) }
+func (s *hybridStream) SetReadDeadline(t time.Time) error  { s.rb.SetReadDeadline(t); return nil }
 func (s *hybridStream) SetWriteDeadline(t time.Time) error { return nil }
 
 type udpDatagram struct {

@@ -7,7 +7,7 @@ import io.nekohasekai.sagernet.ktx.urlSafe
 import moe.matsuri.nb4a.SingBoxOptions
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
-private val VALID_MODES = setOf("hybrid", "race", "udp", "tls")
+private val VALID_MODES = setOf("hybrid", "bond", "race", "udp", "tls")
 
 fun buildSingBoxOutboundWhyNetBean(bean: WhyNetBean): SingBoxOptions.Outbound_WhyNetOptions {
     return SingBoxOptions.Outbound_WhyNetOptions().apply {

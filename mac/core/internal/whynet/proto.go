@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"os"
 	"strconv"
 	"strings"
 	"sync"
@@ -446,6 +447,8 @@ type ReorderBuffer struct {
 	finSeq  uint32
 	closed  bool
 	err     error
+	readDL  time.Time
+	dlTimer *time.Timer
 }
 
 func NewReorderBuffer() *ReorderBuffer {
@@ -515,6 +518,10 @@ func (rb *ReorderBuffer) CloseWithError(err error) {
 	if rb.closed {
 		return
 	}
+	if rb.dlTimer != nil {
+		rb.dlTimer.Stop()
+		rb.dlTimer = nil
+	}
 	rb.closed = true
 	if err == nil {
 		err = io.EOF
@@ -537,6 +544,31 @@ func (rb *ReorderBuffer) drainLocked() {
 	}
 }
 
+// SetReadDeadline sets the deadline for future and currently-blocked Read calls.
+// A zero value for t means Read will not time out.
+func (rb *ReorderBuffer) SetReadDeadline(t time.Time) {
+	rb.mu.Lock()
+	defer rb.mu.Unlock()
+	if rb.dlTimer != nil {
+		rb.dlTimer.Stop()
+		rb.dlTimer = nil
+	}
+	rb.readDL = t
+	if !t.IsZero() {
+		wait := time.Until(t)
+		if wait <= 0 {
+			rb.cond.Broadcast()
+			return
+		}
+		rb.dlTimer = time.AfterFunc(wait, func() {
+			rb.mu.Lock()
+			rb.cond.Broadcast()
+			rb.mu.Unlock()
+		})
+	}
+	rb.cond.Broadcast()
+}
+
 func (rb *ReorderBuffer) Read(p []byte) (int, error) {
 	rb.mu.Lock()
 	defer rb.mu.Unlock()
@@ -557,6 +589,9 @@ func (rb *ReorderBuffer) Read(p []byte) (int, error) {
 		}
 		if rb.closed {
 			return 0, rb.err
+		}
+		if !rb.readDL.IsZero() && !time.Now().Before(rb.readDL) {
+			return 0, os.ErrDeadlineExceeded
 		}
 		rb.cond.Wait()
 	}

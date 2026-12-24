@@ -46,6 +46,11 @@ func wrapStealthOOB(s *StealthPacketConn, base net.PacketConn) net.PacketConn {
 	if rc, ok := u.(interface{ RemoteAddr() net.Addr }); ok {
 		if ra := rc.RemoteAddr(); ra != nil {
 			if ua, ok := ra.(*net.UDPAddr); ok {
+				// ipv4.PacketConn.ReadBatch is IPv4-only; skip OOB wrapper on pure IPv6 sockets
+				// to avoid EAFNOSUPPORT / silent drops on Android IPv6/dual-stack networks.
+				if ua.IP != nil && ua.IP.To4() == nil {
+					return s
+				}
 				connected = true
 				remoteAddr = ua
 			}
@@ -88,8 +93,11 @@ func (o *oobStealthPacketConn) ReadBatch(ms []ipv4.Message, flags int) (int, err
 	}
 	for {
 		n, err := o.bc.ReadBatch(ms, flags)
-		if n == 0 || err != nil {
-			return n, err
+		if n == 0 {
+			if err != nil {
+				return 0, err
+			}
+			continue
 		}
 		valid := 0
 		for i := 0; i < n; i++ {
@@ -131,6 +139,9 @@ func (o *oobStealthPacketConn) ReadBatch(ms []ipv4.Message, flags int) (int, err
 		}
 		if valid > 0 {
 			return valid, nil
+		}
+		if err != nil {
+			return 0, err
 		}
 	}
 }

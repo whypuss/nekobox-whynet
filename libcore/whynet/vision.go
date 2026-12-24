@@ -20,7 +20,7 @@ const (
 	VisionStopFrames   = 6
 	VisionMaxChunk     = 15800
 	visionRawMarkerPad = 0xFFFF
-	visionIdleTTL      = 55 * time.Second
+	visionIdleTTL      = 30 * time.Second
 )
 
 // VisionConn implements N.EarlyConn over a dedicated 1-to-1 WhyTLS TCP BBR connection:
@@ -355,18 +355,21 @@ func (p *visionPool) pruneLocked() {
 	p.idle = kept
 }
 
-// Acquire returns a fresh pre-warmed WhyTLS connection in 0ms, or nil if pool is empty.
+// Acquire returns a fresh, live pre-warmed WhyTLS connection in 0ms, or nil if pool is empty.
 func (p *visionPool) Acquire() net.Conn {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.pruneLocked()
-	if len(p.idle) == 0 {
-		return nil
+	for len(p.idle) > 0 {
+		// LIFO: pick the freshest live connection first.
+		last := p.idle[len(p.idle)-1]
+		p.idle = p.idle[:len(p.idle)-1]
+		if isConnAlive(last.conn) {
+			return last.conn
+		}
+		_ = last.conn.Close()
 	}
-	// LIFO: pick the freshest connection first.
-	last := p.idle[len(p.idle)-1]
-	p.idle = p.idle[:len(p.idle)-1]
-	return last.conn
+	return nil
 }
 
 // Prewarm asynchronously fills the idle pool up to target (bounded by maxIdle).

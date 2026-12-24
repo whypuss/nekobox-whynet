@@ -532,6 +532,7 @@
 
     <string-array name="whynet_mode_entry" translatable="false">
         <item>hybrid (TLS + QUIC)</item>
+        <item>bond (Dual-Plane Bonding)</item>
         <item>race (Redundant Low-Latency)</item>
         <item>udp (QUIC Priority)</item>
         <item>tls (TLS 1.3 Only)</item>
@@ -539,6 +540,7 @@
 
     <string-array name="whynet_mode_value" translatable="false">
         <item>hybrid</item>
+        <item>bond</item>
         <item>race</item>
         <item>udp</item>
         <item>tls</item>

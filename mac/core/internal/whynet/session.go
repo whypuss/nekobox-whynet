@@ -923,26 +923,29 @@ type lossTracker struct {
 	onLoss     func(float64)
 }
 
-func (t *lossTracker) record(acked, lost int, now monotime.Time) {
+func (t *lossTracker) record(acked, lost int, inSlowStart bool, now monotime.Time) {
 	if acked <= 0 && lost <= 0 {
+		return
+	}
+	if inSlowStart {
 		return
 	}
 	t.acked += uint64(acked)
 	t.lost += uint64(lost)
 	total := t.acked + t.lost
-	if total < 20 && (t.lastEmit == 0 || now.Sub(t.lastEmit) < 400*time.Millisecond) {
+	if total < 40 && (t.lastEmit == 0 || now.Sub(t.lastEmit) < 800*time.Millisecond) {
 		return
 	}
-	if total == 0 {
+	if total < 10 {
 		return
 	}
 	sample := float64(t.lost) / float64(total)
 	if t.lastEmit == 0 {
-		t.ewma = sample
+		t.ewma = sample * 0.5
 	} else {
 		alpha := 0.25
 		if sample > t.ewma {
-			alpha = 0.45
+			alpha = 0.35
 		}
 		t.ewma = alpha*sample + (1-alpha)*t.ewma
 	}
@@ -969,12 +972,12 @@ type lossObservingCC struct {
 
 func (c *lossObservingCC) OnPacketAcked(number congestion.PacketNumber, ackedBytes, priorInFlight congestion.ByteCount, eventTime monotime.Time) {
 	c.CongestionControl.OnPacketAcked(number, ackedBytes, priorInFlight, eventTime)
-	c.tracker.record(1, 0, eventTime)
+	c.tracker.record(1, 0, c.CongestionControl.InSlowStart(), eventTime)
 }
 
 func (c *lossObservingCC) OnCongestionEvent(number congestion.PacketNumber, lostBytes, priorInFlight congestion.ByteCount) {
 	c.CongestionControl.OnCongestionEvent(number, lostBytes, priorInFlight)
-	c.tracker.record(0, 1, monotime.Now())
+	c.tracker.record(0, 1, c.CongestionControl.InSlowStart(), monotime.Now())
 }
 
 type lossObservingCCEx struct {
@@ -984,17 +987,17 @@ type lossObservingCCEx struct {
 
 func (c *lossObservingCCEx) OnPacketAcked(number congestion.PacketNumber, ackedBytes, priorInFlight congestion.ByteCount, eventTime monotime.Time) {
 	c.CongestionControlEx.OnPacketAcked(number, ackedBytes, priorInFlight, eventTime)
-	c.tracker.record(1, 0, eventTime)
+	c.tracker.record(1, 0, c.CongestionControlEx.InSlowStart(), eventTime)
 }
 
 func (c *lossObservingCCEx) OnCongestionEvent(number congestion.PacketNumber, lostBytes, priorInFlight congestion.ByteCount) {
 	c.CongestionControlEx.OnCongestionEvent(number, lostBytes, priorInFlight)
-	c.tracker.record(0, 1, monotime.Now())
+	c.tracker.record(0, 1, c.CongestionControlEx.InSlowStart(), monotime.Now())
 }
 
 func (c *lossObservingCCEx) OnCongestionEventEx(priorInFlight congestion.ByteCount, eventTime monotime.Time, ackedPackets []congestion.AckedPacketInfo, lostPackets []congestion.LostPacketInfo) {
 	c.CongestionControlEx.OnCongestionEventEx(priorInFlight, eventTime, ackedPackets, lostPackets)
-	c.tracker.record(len(ackedPackets), len(lostPackets), eventTime)
+	c.tracker.record(len(ackedPackets), len(lostPackets), c.CongestionControlEx.InSlowStart(), eventTime)
 }
 
 func (c *hybridClient) dialUDP(ctx context.Context) error {
@@ -1508,14 +1511,14 @@ func (c *hybridClient) readLoop(l *lane) {
 		}
 		anyLeft := c.udpLane.isHealthy() || len(c.udpLanes) > 0 || len(c.tlsLanes) > 0
 		c.laneMu.Unlock()
-		if !anyLeft {
-			c.streamMu.Lock()
-			for id, st := range c.streams {
+		c.streamMu.Lock()
+		for id, st := range c.streams {
+			if !anyLeft || st.lanePtr.Load() == l {
 				st.closeLocal(errSessionBroken)
 				delete(c.streams, id)
 			}
-			c.streamMu.Unlock()
 		}
+		c.streamMu.Unlock()
 		c.signalRedial(l.kind)
 	}()
 	for {
@@ -1697,22 +1700,10 @@ func (c *hybridClient) openTCP(ctx context.Context, targetAddr string) (net.Conn
 			return nil, errSessionBroken
 		}
 
-		// Strict WhyTLS mode or WhyUDP unavailable:
-		// - Prefer persistent, reusable multi-lane WhyTLS pool (openFramedTCP: 1..4+ long-lived
-		//   TLS 1.3 connections with WhyTLSPadProfile SplitFirst + ChaffProb) when tlsOK.
-		//   Eliminates per-stream TCP+TLS re-handshakes and small-NAT conntrack churn!
-		// - On ultra-low-RTT (<65ms) clean links with a warm Vision socket ready, use Vision splice.
+		// Strict WhyTLS mode or WhyUDP unavailable -> 0-RTT WhyTLS-Vision dedicated 1-to-1
+		// zero-framing TCP BBR (zero TCP-in-TCP HoL, zero ReorderBuffer overflow, full
+		// WhyTLSPadProfile SplitFirst + ChaffProb), falling back to framed mux if dial fails.
 		if c.mode == ModeTLS || !udpOK {
-			tlsMinRTT := time.Duration(0)
-			if tl != nil {
-				tlsMinRTT = time.Duration(tl.minRttNs.Load())
-			}
-			if tlsOK && !(tlsMinRTT > 0 && tlsMinRTT < 65*time.Millisecond && visionReady) {
-				c.maybeScaleWhyTLSPool()
-				if conn, err := c.openFramedTCP(ctx, targetAddr); err == nil {
-					return conn, nil
-				}
-			}
 			if conn, err := c.openVisionTCP(ctx, targetAddr, true); err == nil {
 				return conn, nil
 			}

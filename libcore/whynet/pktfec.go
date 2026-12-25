@@ -36,20 +36,19 @@ const (
 	StealthCtrlFECParity byte = 0x04
 
 	pktFECHeaderSize   = 6
-	pktFECMaxDataSize  = 1420
-	pktFECMaxK         = 10
+	pktFECMaxDataSize  = 1320
+	pktFECMaxK         = 5
 	pktFECRingSlots    = 32
 	pktFECFlushTimeout = 8 * time.Millisecond
 
-	PktFECActivateLoss   = 0.02
-	PktFECDeactivateLoss = 0.01
-	PktFECMidLoss        = 0.05
-	PktFECHighLoss       = 0.10
+	PktFECActivateLoss   = 0.05
+	PktFECDeactivateLoss = 0.025
+	PktFECHighLoss       = 0.12
 )
 
-// Distinct non-zero GF(256) weights for Parity 1 across up to K=10 source packets.
+// Distinct non-zero GF(256) weights for Parity 1 across up to K=5 source packets.
 // Since all weights are distinct, det([[1,1],[c1[a],c1[b]]]) = c1[a]^c1[b] != 0 for all a != b.
-var pktFECC1 = [pktFECMaxK]byte{1, 2, 4, 8, 16, 32, 64, 128, 29, 58}
+var pktFECC1 = [pktFECMaxK]byte{1, 2, 4, 8, 16}
 
 // PacketFECEncoder encodes outgoing 1-RTT QUIC packets with adaptive GF(256) parity
 // ONLY when random channel loss crosses PktFECActivateLoss (10%).
@@ -138,14 +137,10 @@ func (e *PacketFECEncoder) params() (kTarget, r int) {
 		return 0, 0
 	}
 	loss := math.Float64frombits(e.lossRateBits.Load())
-	switch {
-	case loss >= PktFECHighLoss:
+	if loss >= PktFECHighLoss {
 		return 4, 2
-	case loss >= PktFECMidLoss:
-		return 6, 1
-	default:
-		return 10, 1
 	}
+	return 5, 1
 }
 
 // Encode wraps a 1-RTT QUIC packet when extreme-loss FEC is active.

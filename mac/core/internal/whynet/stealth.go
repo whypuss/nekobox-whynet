@@ -35,7 +35,7 @@ const (
 	StealthCtrlECMPReply byte = 0x02
 
 	TailDupMaxPayload    = 380
-	TailDupLossThreshold = 0.025
+	TailDupLossThreshold = 0.04
 	tailDupMinIntervalNs = int64(3 * time.Millisecond)
 )
 
@@ -285,7 +285,7 @@ func (s *StealthPacketConn) SetLossRate(loss float64) {
 		}
 	}
 
-	if loss >= 0.35 && s.maxSafeWire.Load() == 0 && s.smallRxCount.Load() >= 2 {
+	if loss >= 0.50 && s.maxSafeWire.Load() == 0 && s.smallRxCount.Load() >= 2 {
 		s.maybeTriggerRuntimeBlackholeProbe()
 	}
 }

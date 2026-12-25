@@ -27,15 +27,15 @@ import (
 const (
 	StealthUDPHeaderSize    = 19
 	MaxStealthUDPPacketSize = 1350
-	MaxInnerQUICPacketSize  = 1432
-	MaxOuterUDPPacketSize   = MaxInnerQUICPacketSize + StealthUDPHeaderSize // 1451B
+	MaxInnerQUICPacketSize  = 1420
+	MaxOuterUDPPacketSize   = MaxInnerQUICPacketSize + StealthUDPHeaderSize // 1439B
 
 	StealthCtrlPrefix    byte = 0x00
 	StealthCtrlECMPReq   byte = 0x01
 	StealthCtrlECMPReply byte = 0x02
 
 	TailDupMaxPayload    = 380
-	TailDupLossThreshold = 0.06
+	TailDupLossThreshold = 0.025
 	tailDupMinIntervalNs = int64(3 * time.Millisecond)
 )
 
@@ -99,7 +99,29 @@ func DialWhyTLS(ctx context.Context, rawConn net.Conn, sni, token string, insecu
 		uCfg.InsecureSkipVerify = true
 	}
 
-	uconn := utls.UClient(rawConn, uCfg, utls.HelloChrome_Auto)
+	// Avoid JA4 contradiction: Chrome never emits h2 ALPN with an omitted SNI on a
+	// bare IP/high port. On Zero-SNI bare-IP links, strip ALPN from the TLS 1.3 spec
+	// (deterministic TLS 1.3, zero h2+no-SNI JA4 mismatch); when SNI is set, use full Chrome uTLS.
+	var uconn *utls.UConn
+	if cleanSNI == "" {
+		if spec, specErr := utls.UTLSIdToSpec(utls.HelloChrome_Auto); specErr == nil {
+			filtered := make([]utls.TLSExtension, 0, len(spec.Extensions))
+			for _, ext := range spec.Extensions {
+				if _, isALPN := ext.(*utls.ALPNExtension); isALPN {
+					continue
+				}
+				filtered = append(filtered, ext)
+			}
+			spec.Extensions = filtered
+			uconn = utls.UClient(rawConn, uCfg, utls.HelloCustom)
+			if err := uconn.ApplyPreset(&spec); err != nil {
+				return nil, fmt.Errorf("whytls apply preset: %w", err)
+			}
+		}
+	}
+	if uconn == nil {
+		uconn = utls.UClient(rawConn, uCfg, utls.HelloChrome_Auto)
+	}
 	if err := uconn.BuildHandshakeState(); err != nil {
 		return nil, fmt.Errorf("whytls build state: %w", err)
 	}
@@ -123,6 +145,16 @@ type WhyTLSPadProfile struct {
 	MaxPad     int
 	SplitFirst bool
 	ChaffProb  int
+}
+
+func DefaultWhyTLSPadProfile() WhyTLSPadProfile {
+	return WhyTLSPadProfile{
+		StopFrames: 8,
+		MinPad:     64,
+		MaxPad:     320,
+		SplitFirst: true,
+		ChaffProb:  25,
+	}
 }
 
 func NewWhyTLSPadProfile(token string, sessionID [SessionIDSize]byte) WhyTLSPadProfile {
@@ -171,9 +203,9 @@ const maxRecoveredQueue = 64
 type StealthPacketConn struct {
 	net.PacketConn
 	key          [32]byte
-	bootPrefix   [4]byte
-	bootMask     [8]byte
-	saltSeq      atomic.Uint32
+	bootKey0     uint64
+	bootKey1     uint64
+	saltSeq      atomic.Uint64
 	fragSeq      atomic.Uint32
 	lossRateBits atomic.Uint64
 	maxSafeWire  atomic.Int32
@@ -247,7 +279,7 @@ func (s *StealthPacketConn) SetLossRate(loss float64) {
 		}
 	}
 
-	if loss >= 0.60 && s.maxSafeWire.Load() == 0 && s.smallRxCount.Load() >= 2 {
+	if loss >= 0.35 && s.maxSafeWire.Load() == 0 && s.smallRxCount.Load() >= 2 {
 		s.maybeTriggerRuntimeBlackholeProbe()
 	}
 }
@@ -392,8 +424,10 @@ func NewStealthPacketConn(base net.PacketConn, token string) net.PacketConn {
 		key:         blake2b.Sum256([]byte("whynet-v3-udp:" + token)),
 		sizeProbeCh: make(chan sizeProbeEcho, 16),
 	}
-	_, _ = io.ReadFull(rand.Reader, s.bootPrefix[:])
-	_, _ = io.ReadFull(rand.Reader, s.bootMask[:])
+	var seed [16]byte
+	_, _ = io.ReadFull(rand.Reader, seed[:])
+	s.bootKey0 = binary.BigEndian.Uint64(seed[0:8])
+	s.bootKey1 = binary.BigEndian.Uint64(seed[8:16])
 	return wrapStealthOOB(s, base)
 }
 
@@ -411,13 +445,15 @@ func (s *StealthPacketConn) SetWriteBuffer(bytes int) error {
 	return nil
 }
 
+// nextSalt produces a unique, full-avalanche 64-bit pseudorandom salt via a keyed
+// SplitMix64 bijective permutation (zero static prefix, zero linear counter, ~2ns/pkt).
 func (s *StealthPacketConn) nextSalt() [8]byte {
+	x := s.saltSeq.Add(1) + s.bootKey0
+	x = (x ^ (x >> 30)) * 0xbf58476d1ce4e5b9
+	x = (x ^ (x >> 27)) * 0x94d049bb133111eb
+	x = (x ^ (x >> 31)) ^ s.bootKey1
 	var salt [8]byte
-	copy(salt[0:4], s.bootPrefix[:])
-	binary.BigEndian.PutUint32(salt[4:8], s.saltSeq.Add(1))
-	for i := 0; i < 8; i++ {
-		salt[i] ^= s.bootMask[i]
-	}
+	binary.BigEndian.PutUint64(salt[:], x)
 	return salt
 }
 

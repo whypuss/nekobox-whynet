@@ -35,6 +35,7 @@ type VisionConn struct {
 
 	writeMu    sync.Mutex
 	writesSent int
+	padProfile WhyTLSPadProfile
 	txRaw      atomic.Bool
 
 	readMu  sync.Mutex
@@ -50,9 +51,18 @@ func NewClientVisionConn(conn net.Conn, targetAddr string, onBytes func(uint64),
 	return &VisionConn{
 		Conn:       conn,
 		targetAddr: targetAddr,
+		padProfile: DefaultWhyTLSPadProfile(),
 		onBytes:    onBytes,
 		onClose:    onClose,
 	}
+}
+
+func (v *VisionConn) SetPadProfile(p WhyTLSPadProfile) {
+	v.writeMu.Lock()
+	if p.StopFrames > 0 {
+		v.padProfile = p
+	}
+	v.writeMu.Unlock()
 }
 
 func (v *VisionConn) NeedHandshake() bool {
@@ -126,18 +136,44 @@ func (v *VisionConn) Write(p []byte) (int, error) {
 		}
 	}
 
+	prof := v.padProfile
+	stopFrames := int(prof.StopFrames)
+	if stopFrames <= 0 {
+		stopFrames = VisionStopFrames
+	}
+	minPad := prof.MinPad
+	maxPad := prof.MaxPad
+	if minPad <= 0 {
+		minPad = 48
+	}
+	if maxPad <= minPad {
+		maxPad = minPad + 192
+	}
+
 	totalWritten := 0
 	for len(p) > 0 && !v.txRaw.Load() {
 		n := len(p)
 		if n > VisionMaxChunk {
 			n = VisionMaxChunk
 		}
+		// AnyTLS-grade Anti-TLS-in-TLS record splitting on initial handshake-sized writes.
+		if prof.SplitFirst && ((v.writesSent == 0 && n >= 350 && n <= 2400) || (v.writesSent <= 2 && n >= 1200 && n <= 6500)) {
+			pct := 25 + RandIntn(41)
+			splitAt := (n * pct) / 100
+			if splitAt >= 64 && n-splitAt >= 64 {
+				n = splitAt
+			}
+		}
+
 		padLen := 0
-		if n >= 32 && n <= 6144 {
-			padLen = 32 + RandIntn(193)
+		if n <= 6500 {
+			padLen = minPad + RandIntn(maxPad-minPad+1)
+			if padLen > 1024 {
+				padLen = 1024
+			}
 		}
 		v.writesSent++
-		switchToRaw := v.writesSent >= VisionStopFrames
+		switchToRaw := v.writesSent >= stopFrames
 		markerLen := 0
 		if switchToRaw {
 			markerLen = 4
@@ -173,6 +209,12 @@ func (v *VisionConn) Write(p []byte) (int, error) {
 		v.openSent.Store(true)
 		if switchToRaw {
 			v.txRaw.Store(true)
+		} else if v.writesSent == 1 && prof.ChaffProb > 0 && RandIntn(100) < prof.ChaffProb {
+			chaffLen := 32 + RandIntn(161)
+			chaff := make([]byte, 4+chaffLen)
+			binary.BigEndian.PutUint16(chaff[2:4], uint16(chaffLen))
+			_, _ = rand.Read(chaff[4:])
+			_, _ = v.Conn.Write(chaff)
 		}
 		totalWritten += n
 		p = p[n:]

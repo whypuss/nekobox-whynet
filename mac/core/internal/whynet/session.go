@@ -19,6 +19,7 @@ import (
 
 	"github.com/sagernet/quic-go"
 	"github.com/sagernet/quic-go/congestion"
+	"github.com/sagernet/quic-go/monotime"
 	bbr2 "github.com/sagernet/sing-quic/congestion_meta2"
 	hycong "github.com/sagernet/sing-quic/hysteria/congestion"
 	"github.com/sagernet/sing/common"
@@ -675,11 +676,6 @@ connected:
 			_ = c.dialUDPSecondary(dctx)
 		}()
 	}
-	if c.mode == ModeBond || (c.mode == ModeHybrid && !whynetLowMemory()) {
-		c.vision.Prewarm(c.ctx, 4)
-	} else if c.mode == ModeHybrid || c.mode == ModeTLS {
-		c.vision.Prewarm(c.ctx, 1)
-	}
 	return nil
 }
 
@@ -793,8 +789,12 @@ func (c *hybridClient) redialLoop(k laneKind, ch <-chan struct{}) {
 			case <-t.C:
 			}
 			backoff *= 2
-			if backoff > 10*time.Second {
-				backoff = 10 * time.Second
+			maxBackoff := 10 * time.Second
+			if k == laneUDP {
+				maxBackoff = 60 * time.Second
+			}
+			if backoff > maxBackoff {
+				backoff = maxBackoff
 			}
 		}
 	}
@@ -891,12 +891,110 @@ func applyWhyUDPCongestion(qconn *quic.Conn, mbps uint32, onLoss func(float64)) 
 		qconn.SetCongestionControl(sender)
 		return
 	}
-	// Default: proven QUICHE BBR (bbr2 ProfileStandard).
+	// Default: proven QUICHE BBR (bbr2 ProfileStandard), wrapped with EWMA loss observer.
 	profile := bbr2.ProfileStandard
 	if whynetLowMemory() {
 		profile = bbr2.ProfileConservative
 	}
-	qconn.SetCongestionControl(bbr2.NewBbrSenderWithProfile(initMSS, profile))
+	sender := bbr2.NewBbrSenderWithProfile(initMSS, profile)
+	if onLoss != nil {
+		if ex, ok := any(sender).(congestion.CongestionControlEx); ok {
+			qconn.SetCongestionControl(&lossObservingCCEx{
+				CongestionControlEx: ex,
+				tracker:             lossTracker{onLoss: onLoss},
+			})
+			return
+		}
+		qconn.SetCongestionControl(&lossObservingCC{
+			CongestionControl: sender,
+			tracker:           lossTracker{onLoss: onLoss},
+		})
+		return
+	}
+	qconn.SetCongestionControl(sender)
+}
+
+type lossTracker struct {
+	acked      uint64
+	lost       uint64
+	ewma       float64
+	lastReport float64
+	lastEmit   monotime.Time
+	onLoss     func(float64)
+}
+
+func (t *lossTracker) record(acked, lost int, now monotime.Time) {
+	if acked <= 0 && lost <= 0 {
+		return
+	}
+	t.acked += uint64(acked)
+	t.lost += uint64(lost)
+	total := t.acked + t.lost
+	if total < 20 && (t.lastEmit == 0 || now.Sub(t.lastEmit) < 400*time.Millisecond) {
+		return
+	}
+	if total == 0 {
+		return
+	}
+	sample := float64(t.lost) / float64(total)
+	if t.lastEmit == 0 {
+		t.ewma = sample
+	} else {
+		alpha := 0.25
+		if sample > t.ewma {
+			alpha = 0.45
+		}
+		t.ewma = alpha*sample + (1-alpha)*t.ewma
+	}
+	if t.ewma < 0.002 {
+		t.ewma = 0
+	}
+	t.acked = 0
+	t.lost = 0
+	t.lastEmit = now
+	diff := t.ewma - t.lastReport
+	if diff < 0 {
+		diff = -diff
+	}
+	if diff >= 0.005 || (t.ewma == 0 && t.lastReport > 0) || (t.ewma >= PktFECActivateLoss && t.lastReport < PktFECActivateLoss) {
+		t.lastReport = t.ewma
+		t.onLoss(t.ewma)
+	}
+}
+
+type lossObservingCC struct {
+	congestion.CongestionControl
+	tracker lossTracker
+}
+
+func (c *lossObservingCC) OnPacketAcked(number congestion.PacketNumber, ackedBytes, priorInFlight congestion.ByteCount, eventTime monotime.Time) {
+	c.CongestionControl.OnPacketAcked(number, ackedBytes, priorInFlight, eventTime)
+	c.tracker.record(1, 0, eventTime)
+}
+
+func (c *lossObservingCC) OnCongestionEvent(number congestion.PacketNumber, lostBytes, priorInFlight congestion.ByteCount) {
+	c.CongestionControl.OnCongestionEvent(number, lostBytes, priorInFlight)
+	c.tracker.record(0, 1, monotime.Now())
+}
+
+type lossObservingCCEx struct {
+	congestion.CongestionControlEx
+	tracker lossTracker
+}
+
+func (c *lossObservingCCEx) OnPacketAcked(number congestion.PacketNumber, ackedBytes, priorInFlight congestion.ByteCount, eventTime monotime.Time) {
+	c.CongestionControlEx.OnPacketAcked(number, ackedBytes, priorInFlight, eventTime)
+	c.tracker.record(1, 0, eventTime)
+}
+
+func (c *lossObservingCCEx) OnCongestionEvent(number congestion.PacketNumber, lostBytes, priorInFlight congestion.ByteCount) {
+	c.CongestionControlEx.OnCongestionEvent(number, lostBytes, priorInFlight)
+	c.tracker.record(0, 1, monotime.Now())
+}
+
+func (c *lossObservingCCEx) OnCongestionEventEx(priorInFlight congestion.ByteCount, eventTime monotime.Time, ackedPackets []congestion.AckedPacketInfo, lostPackets []congestion.LostPacketInfo) {
+	c.CongestionControlEx.OnCongestionEventEx(priorInFlight, eventTime, ackedPackets, lostPackets)
+	c.tracker.record(len(ackedPackets), len(lostPackets), eventTime)
 }
 
 func (c *hybridClient) dialUDP(ctx context.Context) error {
@@ -1011,7 +1109,7 @@ func (c *hybridClient) dialUDPWithSession(ctx context.Context, sessID [SessionID
 		DownMbps:   c.downMbps,
 	}
 	helloFlags := uint8(FlagPadded)
-	if os.Getenv("WHYNET_FEC") == "1" || strings.EqualFold(strings.TrimSpace(os.Getenv("WHYNET_CC")), "bbr3") {
+	if os.Getenv("WHYNET_FEC") != "0" {
 		helloFlags |= FlagDatagramFEC | FlagPacketFEC
 	}
 	helloPad := 32 + RandIntn(97)
@@ -1191,9 +1289,9 @@ func (c *hybridClient) probeLoop() {
 			minIdle = 4 * time.Second
 			silentTimeout = 12 * time.Second
 		} else {
-			nextWait = time.Duration(8000+RandIntn(8000)) * time.Millisecond
-			minIdle = 7 * time.Second
-			silentTimeout = 28 * time.Second
+			nextWait = time.Duration(30000+RandIntn(30000)) * time.Millisecond
+			minIdle = 25 * time.Second
+			silentTimeout = 90 * time.Second
 		}
 		timer := time.NewTimer(nextWait)
 		select {
@@ -1568,16 +1666,20 @@ func (c *hybridClient) openVisionTCP(ctx context.Context, targetAddr string, all
 		}
 	}
 	// Replenish pre-warmed WhyTLS-Vision standby pool asynchronously so next stream is 0-RTT!
-	if !whynetLowMemory() && c.activeVision.Load() < 8 {
-		c.vision.Prewarm(c.ctx, 4)
+	if !whynetLowMemory() && c.activeVision.Load() < 4 {
+		c.vision.Prewarm(c.ctx, 1)
 	}
 	c.activeVision.Add(1)
-	return NewClientVisionConn(
+	vc := NewClientVisionConn(
 		conn,
 		targetAddr,
 		func(n uint64) { c.visionBytes.Add(n) },
 		func() { c.activeVision.Add(-1) },
-	), nil
+	)
+	if sid, sidErr := NewSessionID(); sidErr == nil {
+		vc.SetPadProfile(NewWhyTLSPadProfile(c.token, sid))
+	}
+	return vc, nil
 }
 
 func (c *hybridClient) openTCP(ctx context.Context, targetAddr string) (net.Conn, error) {
@@ -1642,7 +1744,7 @@ func (c *hybridClient) openTCP(ctx context.Context, targetAddr string) (net.Conn
 				useVision = true
 				allowColdVision = true
 			} else if c.vision != nil && time.Now().UnixNano() >= c.visionCoolUntil.Load() {
-				c.vision.Prewarm(c.ctx, 4)
+				c.vision.Prewarm(c.ctx, 2)
 			}
 		} else if c.mode == ModeHybrid && !whynetLowMemory() {
 			activeUDP := int(c.activeNative.Load())
@@ -1650,7 +1752,7 @@ func (c *hybridClient) openTCP(ctx context.Context, targetAddr string) (net.Conn
 			if activeUDP >= 2 && visionReady && activeVis < 4 {
 				useVision = true
 			} else if activeUDP >= 2 && !visionReady && activeVis < 4 {
-				c.vision.Prewarm(c.ctx, 4)
+				c.vision.Prewarm(c.ctx, 2)
 			}
 		} else if c.mode == ModeBond {
 			activeUDP := int(c.activeNative.Load())

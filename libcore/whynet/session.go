@@ -669,21 +669,15 @@ connected:
 		}
 	}
 	// Pre-warm strategy:
-	//   - ModeHybrid / ModeUDP: pre-warm 2nd independent-5-tuple WhyUDP QUIC conn on >=640 MiB
-	//     hosts for 2-core Android decrypt & 2x SO_RCVBUF (zero TCP-vs-UDP BBR collision!),
-	//     plus 1 silent WhyTLS-Vision standby for instant 0ms failover if UDP is blocked/melted.
-	//   - ModeBond: 2x QUIC + 2 pre-warmed WhyTLS-Vision for dual-QoS simultaneous bonding.
+	//   - ModeHybrid / ModeUDP: optional 2nd WhyUDP conn on >=640 MiB hosts when maxUDPLanes()>1.
+	//   - Avoid startup multi-connection silent TLS prewarm burst (ISP flow-burst fingerprint
+	//     and small-NAT conntrack waste); VisionPool warms lazily on active TCP traffic.
 	if (c.mode == ModeHybrid || c.mode == ModeUDP || c.mode == ModeBond) && c.maxUDPLanes() > 1 {
 		go func() {
 			dctx, cancel := context.WithTimeout(c.ctx, 8*time.Second)
 			defer cancel()
 			_ = c.dialUDPSecondary(dctx)
 		}()
-	}
-	if c.mode == ModeBond || (c.mode == ModeHybrid && !whynetLowMemory()) {
-		c.vision.Prewarm(c.ctx, 4)
-	} else if c.mode == ModeHybrid || c.mode == ModeTLS {
-		c.vision.Prewarm(c.ctx, 1)
 	}
 	return nil
 }
@@ -798,8 +792,14 @@ func (c *hybridClient) redialLoop(k laneKind, ch <-chan struct{}) {
 			case <-t.C:
 			}
 			backoff *= 2
-			if backoff > 10*time.Second {
-				backoff = 10 * time.Second
+			maxBackoff := 10 * time.Second
+			if k == laneUDP {
+				// Back off up to 60s when UDP is blocked/throttled by ISP so we don't
+				// continuously spam failed UDP probes on carrier-filtered ports.
+				maxBackoff = 60 * time.Second
+			}
+			if backoff > maxBackoff {
+				backoff = maxBackoff
 			}
 		}
 	}
@@ -896,8 +896,108 @@ func applyWhyUDPCongestion(qconn quic.Connection, mbps uint32, onLoss func(float
 		qconn.SetCongestionControl(sender)
 		return
 	}
-	// Default: proven QUICHE BBR (bbr2 standard — flat 5G throughput & low jitter on both upload & download).
-	qconn.SetCongestionControl(bbr2.NewBbrSender(bbr2.DefaultClock{TimeFunc: time.Now}, initMSS, 32))
+	// Default: proven QUICHE BBR (bbr2 standard — flat 5G throughput & low jitter on both upload & download),
+	// wrapped with a lightweight EWMA loss observer so TailDup (>=2.5%), PacketFEC (>=2%),
+	// DatagramFEC (>=1%), and RuntimeBlackholeProbe (>=35%) work out of the box!
+	sender := bbr2.NewBbrSender(bbr2.DefaultClock{TimeFunc: time.Now}, initMSS, 32)
+	if onLoss != nil {
+		if ex, ok := any(sender).(congestion.CongestionControlEx); ok {
+			qconn.SetCongestionControl(&lossObservingCCEx{
+				CongestionControlEx: ex,
+				tracker:             lossTracker{onLoss: onLoss},
+			})
+			return
+		}
+		qconn.SetCongestionControl(&lossObservingCC{
+			CongestionControl: sender,
+			tracker:           lossTracker{onLoss: onLoss},
+		})
+		return
+	}
+	qconn.SetCongestionControl(sender)
+}
+
+type lossTracker struct {
+	acked      uint64
+	lost       uint64
+	ewma       float64
+	lastReport float64
+	lastEmit   time.Time
+	onLoss     func(float64)
+}
+
+func (t *lossTracker) record(acked, lost int, now time.Time) {
+	if acked <= 0 && lost <= 0 {
+		return
+	}
+	t.acked += uint64(acked)
+	t.lost += uint64(lost)
+	total := t.acked + t.lost
+	if total < 20 && (t.lastEmit.IsZero() || now.Sub(t.lastEmit) < 400*time.Millisecond) {
+		return
+	}
+	if total == 0 {
+		return
+	}
+	sample := float64(t.lost) / float64(total)
+	if t.lastEmit.IsZero() {
+		t.ewma = sample
+	} else {
+		alpha := 0.25
+		if sample > t.ewma {
+			alpha = 0.45
+		}
+		t.ewma = alpha*sample + (1-alpha)*t.ewma
+	}
+	if t.ewma < 0.002 {
+		t.ewma = 0
+	}
+	t.acked = 0
+	t.lost = 0
+	t.lastEmit = now
+	diff := t.ewma - t.lastReport
+	if diff < 0 {
+		diff = -diff
+	}
+	if diff >= 0.005 || (t.ewma == 0 && t.lastReport > 0) || (t.ewma >= PktFECActivateLoss && t.lastReport < PktFECActivateLoss) {
+		t.lastReport = t.ewma
+		t.onLoss(t.ewma)
+	}
+}
+
+type lossObservingCC struct {
+	congestion.CongestionControl
+	tracker lossTracker
+}
+
+func (c *lossObservingCC) OnPacketAcked(number congestion.PacketNumber, ackedBytes, priorInFlight congestion.ByteCount, eventTime time.Time) {
+	c.CongestionControl.OnPacketAcked(number, ackedBytes, priorInFlight, eventTime)
+	c.tracker.record(1, 0, eventTime)
+}
+
+func (c *lossObservingCC) OnCongestionEvent(number congestion.PacketNumber, lostBytes, priorInFlight congestion.ByteCount) {
+	c.CongestionControl.OnCongestionEvent(number, lostBytes, priorInFlight)
+	c.tracker.record(0, 1, time.Now())
+}
+
+type lossObservingCCEx struct {
+	congestion.CongestionControlEx
+	tracker lossTracker
+}
+
+func (c *lossObservingCCEx) OnPacketAcked(number congestion.PacketNumber, ackedBytes, priorInFlight congestion.ByteCount, eventTime time.Time) {
+	c.CongestionControlEx.OnPacketAcked(number, ackedBytes, priorInFlight, eventTime)
+	c.tracker.record(1, 0, eventTime)
+}
+
+func (c *lossObservingCCEx) OnCongestionEvent(number congestion.PacketNumber, lostBytes, priorInFlight congestion.ByteCount) {
+	c.CongestionControlEx.OnCongestionEvent(number, lostBytes, priorInFlight)
+	c.tracker.record(0, 1, time.Now())
+}
+
+func (c *lossObservingCCEx) OnCongestionEventEx(priorInFlight congestion.ByteCount, eventTime time.Time, ackedPackets []congestion.AckedPacketInfo, lostPackets []congestion.LostPacketInfo) {
+	c.CongestionControlEx.OnCongestionEventEx(priorInFlight, eventTime, ackedPackets, lostPackets)
+	c.tracker.record(len(ackedPackets), len(lostPackets), eventTime)
 }
 
 func (c *hybridClient) dialUDP(ctx context.Context) error {
@@ -1017,7 +1117,7 @@ func (c *hybridClient) dialUDPWithSession(ctx context.Context, sessID [SessionID
 		DownMbps:   c.downMbps,
 	}
 	helloFlags := uint8(FlagPadded)
-	if os.Getenv("WHYNET_FEC") == "1" || strings.EqualFold(strings.TrimSpace(os.Getenv("WHYNET_CC")), "bbr3") {
+	if os.Getenv("WHYNET_FEC") != "0" {
 		helloFlags |= FlagDatagramFEC | FlagPacketFEC
 	}
 	helloPad := 32 + RandIntn(97)
@@ -1199,9 +1299,9 @@ func (c *hybridClient) probeLoop() {
 			minIdle = 4 * time.Second
 			silentTimeout = 12 * time.Second
 		} else {
-			nextWait = time.Duration(8000+RandIntn(8000)) * time.Millisecond
-			minIdle = 7 * time.Second
-			silentTimeout = 28 * time.Second
+			nextWait = time.Duration(30000+RandIntn(30000)) * time.Millisecond
+			minIdle = 25 * time.Second
+			silentTimeout = 90 * time.Second
 		}
 		timer := time.NewTimer(nextWait)
 		select {
@@ -1575,17 +1675,21 @@ func (c *hybridClient) openVisionTCP(ctx context.Context, targetAddr string, all
 			return nil, err
 		}
 	}
-	// Replenish pre-warmed WhyTLS-Vision standby pool asynchronously so next stream is 0-RTT!
-	if !whynetLowMemory() && c.activeVision.Load() < 8 {
-		c.vision.Prewarm(c.ctx, 4)
+	// Replenish at most 1 pre-warmed WhyTLS-Vision standby asynchronously on active traffic.
+	if !whynetLowMemory() && c.activeVision.Load() < 4 {
+		c.vision.Prewarm(c.ctx, 1)
 	}
 	c.activeVision.Add(1)
-	return NewClientVisionConn(
+	vc := NewClientVisionConn(
 		conn,
 		targetAddr,
 		func(n uint64) { c.visionBytes.Add(n) },
 		func() { c.activeVision.Add(-1) },
-	), nil
+	)
+	if sid, sidErr := NewSessionID(); sidErr == nil {
+		vc.SetPadProfile(NewWhyTLSPadProfile(c.token, sid))
+	}
+	return vc, nil
 }
 
 func (c *hybridClient) openTCP(ctx context.Context, targetAddr string) (net.Conn, error) {
@@ -1653,7 +1757,7 @@ func (c *hybridClient) openTCP(ctx context.Context, targetAddr string) (net.Conn
 				useVision = true
 				allowColdVision = true
 			} else if c.vision != nil && time.Now().UnixNano() >= c.visionCoolUntil.Load() {
-				c.vision.Prewarm(c.ctx, 4)
+				c.vision.Prewarm(c.ctx, 2)
 			}
 		} else if c.mode == ModeHybrid && !whynetLowMemory() {
 			activeUDP := int(c.activeNative.Load())
@@ -1661,7 +1765,7 @@ func (c *hybridClient) openTCP(ctx context.Context, targetAddr string) (net.Conn
 			if activeUDP >= 2 && visionReady && activeVis < 4 {
 				useVision = true
 			} else if activeUDP >= 2 && !visionReady && activeVis < 4 {
-				c.vision.Prewarm(c.ctx, 4)
+				c.vision.Prewarm(c.ctx, 2)
 			}
 		} else if c.mode == ModeBond {
 			activeUDP := int(c.activeNative.Load())

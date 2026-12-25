@@ -99,15 +99,21 @@ func DialWhyTLS(ctx context.Context, rawConn net.Conn, sni, token string, insecu
 		uCfg.InsecureSkipVerify = true
 	}
 
-	// Avoid JA4 contradiction: Chrome never emits h2 ALPN with an omitted SNI on a
-	// bare IP/high port. On Zero-SNI bare-IP links, strip ALPN from the TLS 1.3 spec
-	// (deterministic TLS 1.3, zero h2+no-SNI JA4 mismatch); when SNI is set, use full Chrome uTLS.
+	// Avoid JA4 / RFC extension contradictions on bare-IP Zero-SNI links:
+	// Chrome never sends ALPN=h2, ALPS(h2), or ECH GREASE without SNI.
+	// Strip ALPN + ALPS + ECH GREASE deterministically on Zero-SNI while keeping
+	// full TLS 1.3 (supported_versions 0x0304 + 32B SessionID HMAC); when a concrete
+	// SNI is configured, use full Chrome uTLS.
 	var uconn *utls.UConn
 	if cleanSNI == "" {
 		if spec, specErr := utls.UTLSIdToSpec(utls.HelloChrome_Auto); specErr == nil {
 			filtered := make([]utls.TLSExtension, 0, len(spec.Extensions))
 			for _, ext := range spec.Extensions {
-				if _, isALPN := ext.(*utls.ALPNExtension); isALPN {
+				switch ext.(type) {
+				case *utls.ALPNExtension,
+					*utls.ApplicationSettingsExtension,
+					*utls.ApplicationSettingsExtensionNew,
+					*utls.GREASEEncryptedClientHelloExtension:
 					continue
 				}
 				filtered = append(filtered, ext)
@@ -413,6 +419,9 @@ func (s *StealthPacketConn) popRecovered() (recoveredPkt, bool) {
 
 func (s *StealthPacketConn) shouldBypassGSO() bool {
 	if s.maxSafeWire.Load() > 0 {
+		return true
+	}
+	if math.Float64frombits(s.lossRateBits.Load()) >= TailDupLossThreshold {
 		return true
 	}
 	return s.pktFECEnabled.Load() && s.PacketFECActive()

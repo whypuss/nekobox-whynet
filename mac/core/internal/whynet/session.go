@@ -1697,8 +1697,22 @@ func (c *hybridClient) openTCP(ctx context.Context, targetAddr string) (net.Conn
 			return nil, errSessionBroken
 		}
 
-		// Strict WhyTLS mode or WhyUDP unavailable -> 0-RTT WhyTLS-Vision direct zero-framing!
+		// Strict WhyTLS mode or WhyUDP unavailable:
+		// - Prefer persistent, reusable multi-lane WhyTLS pool (openFramedTCP: 1..4+ long-lived
+		//   TLS 1.3 connections with WhyTLSPadProfile SplitFirst + ChaffProb) when tlsOK.
+		//   Eliminates per-stream TCP+TLS re-handshakes and small-NAT conntrack churn!
+		// - On ultra-low-RTT (<65ms) clean links with a warm Vision socket ready, use Vision splice.
 		if c.mode == ModeTLS || !udpOK {
+			tlsMinRTT := time.Duration(0)
+			if tl != nil {
+				tlsMinRTT = time.Duration(tl.minRttNs.Load())
+			}
+			if tlsOK && !(tlsMinRTT > 0 && tlsMinRTT < 65*time.Millisecond && visionReady) {
+				c.maybeScaleWhyTLSPool()
+				if conn, err := c.openFramedTCP(ctx, targetAddr); err == nil {
+					return conn, nil
+				}
+			}
 			if conn, err := c.openVisionTCP(ctx, targetAddr, true); err == nil {
 				return conn, nil
 			}

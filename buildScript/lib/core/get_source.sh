@@ -30,6 +30,9 @@ if [ ! -d "tsubasa" ]; then
   git clone --depth 1 --branch v1.312.25 https://github.com/AFK-in-RL/tsubasa.git
 fi
 sed -i 's/^go 1\.27\.[0-9]*/go 1.25.0/' tsubasa/go.mod
+sed -i 's|golang.org/x/crypto v[0-9.]*|golang.org/x/crypto v0.41.0|' tsubasa/go.mod
+sed -i 's|golang.org/x/net v[0-9.]*|golang.org/x/net v0.43.0|' tsubasa/go.mod
+sed -i 's|golang.org/x/sys v[0-9.]*|golang.org/x/sys v0.35.0|' tsubasa/go.mod
 
 ####
 

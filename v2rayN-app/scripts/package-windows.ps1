@@ -77,7 +77,7 @@ function Assert-Machine([string]$File, [int]$Expected) {
 
 function Download-File([string]$Url, [string]$Destination) {
     $headers = @{ 'User-Agent' = 'v2rayN-windows-packager'; 'Accept' = 'application/octet-stream' }
-    for ($attempt = 1; $attempt -le 3; $attempt++) {
+    for ($attempt = 1; $attempt -le 6; $attempt++) {
         try {
             Invoke-WebRequest -Uri $Url -Headers $headers -MaximumRedirection 10 -OutFile $Destination -ErrorAction Stop
             if (-not (Test-Path -LiteralPath $Destination -PathType Leaf) -or (Get-Item -LiteralPath $Destination).Length -eq 0) {
@@ -85,8 +85,8 @@ function Download-File([string]$Url, [string]$Destination) {
             }
             return
         } catch {
-            if ($attempt -eq 3) { throw }
-            Start-Sleep -Seconds (2 * $attempt)
+            if ($attempt -eq 6) { throw }
+            Start-Sleep -Seconds (3 * $attempt)
         }
     }
 }

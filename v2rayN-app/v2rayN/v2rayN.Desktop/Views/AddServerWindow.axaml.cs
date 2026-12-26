@@ -141,6 +141,17 @@ public partial class AddServerWindow : WindowBase<AddServerViewModel>
                             this.Bind(ViewModel, vm => vm.AllowInsecure, v => v.togWhyNetInsecure15.IsChecked).DisposeWith(currentTypeDisposables);
                             break;
 
+                        case EConfigType.Tsubasa:
+                            this.Bind(ViewModel, vm => vm.SelectedSource.Password, v => v.txtTsubasaPassword16.Text).DisposeWith(currentTypeDisposables);
+                            this.Bind(ViewModel, vm => vm.TsubasaTransport, v => v.cmbTsubasaTransport16.SelectedValue).DisposeWith(currentTypeDisposables);
+                            this.Bind(ViewModel, vm => vm.TsubasaObfs, v => v.cmbTsubasaObfs16.SelectedValue).DisposeWith(currentTypeDisposables);
+                            this.Bind(ViewModel, vm => vm.TsubasaLook, v => v.cmbTsubasaLook16.SelectedValue).DisposeWith(currentTypeDisposables);
+                            this.Bind(ViewModel, vm => vm.SelectedSource.Sni, v => v.txtTsubasaSni16.Text).DisposeWith(currentTypeDisposables);
+                            this.Bind(ViewModel, vm => vm.TsubasaPaths, v => v.txtTsubasaPaths16.Text).DisposeWith(currentTypeDisposables);
+                            this.Bind(ViewModel, vm => vm.TsubasaMtu, v => v.txtTsubasaMtu16.Text).DisposeWith(currentTypeDisposables);
+                            this.Bind(ViewModel, vm => vm.TsubasaFec, v => v.togTsubasaFec16.IsChecked).DisposeWith(currentTypeDisposables);
+                            break;
+
                         case EConfigType.Naive:
                             this.Bind(ViewModel, vm => vm.SelectedSource.Username, v => v.txtId12.Text).DisposeWith(currentTypeDisposables);
                             this.Bind(ViewModel, vm => vm.SelectedSource.Password, v => v.txtSecurity12.Text).DisposeWith(currentTypeDisposables);
@@ -335,6 +346,18 @@ public partial class AddServerWindow : WindowBase<AddServerViewModel>
                 cmbCoreType.IsEnabled = false;
                 gridFinalmask.IsVisible = false;
                 cmbWhyNetMode15.ItemsSource = Global.WhyNetModes;
+                break;
+
+            case EConfigType.Tsubasa:
+                gridTsubasa.IsVisible = true;
+                sepa2.IsVisible = false;
+                gridTransport.IsVisible = false;
+                gridTls.IsVisible = false;
+                cmbCoreType.IsEnabled = false;
+                gridFinalmask.IsVisible = false;
+                cmbTsubasaTransport16.ItemsSource = Global.TsubasaTransports;
+                cmbTsubasaObfs16.ItemsSource = Global.TsubasaObfsPrefixes;
+                cmbTsubasaLook16.ItemsSource = Global.TsubasaLooks;
                 break;
 
             case EConfigType.Naive:

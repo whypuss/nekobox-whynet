@@ -1437,6 +1437,9 @@
   <data name="menuAddWhyNetServer" xml:space="preserve">
     <value>添加 [WhyNet]</value>
   </data>
+  <data name="menuAddTsubasaServer" xml:space="preserve">
+    <value>添加 [Tsubasa]</value>
+  </data>
   <data name="TbRemoteDNS" xml:space="preserve">
     <value>远程 DNS</value>
   </data>

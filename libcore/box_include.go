@@ -5,6 +5,7 @@ import (
 	"libcore/masque"
 	"libcore/naive"
 	"libcore/snell"
+	"libcore/tsubasa"
 	"libcore/whynet"
 	"libcore/ynet2"
 
@@ -88,6 +89,7 @@ func nekoboxAndroidOutboundRegistry() *outbound.Registry {
 	masque.RegisterOutbound(registry)
 	snell.RegisterOutbound(registry)
 	naive.RegisterOutbound(registry)
+	tsubasa.RegisterOutbound(registry)
 
 	hysteria.RegisterOutbound(registry)
 	tuic.RegisterOutbound(registry)

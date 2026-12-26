@@ -37,6 +37,8 @@ import moe.matsuri.nb4a.proxy.whynet.WhyNetBean
 import moe.matsuri.nb4a.proxy.whynet.buildSingBoxOutboundWhyNetBean
 import moe.matsuri.nb4a.proxy.masque.MasqueBean
 import moe.matsuri.nb4a.proxy.masque.buildSingBoxOutboundMasqueBean
+import moe.matsuri.nb4a.proxy.tsubasa.TsubasaBean
+import moe.matsuri.nb4a.proxy.tsubasa.buildSingBoxOutboundTsubasaBean
 import moe.matsuri.nb4a.proxy.snell.SnellBean
 import moe.matsuri.nb4a.proxy.snell.buildSingBoxOutboundSnellBean
 import moe.matsuri.nb4a.proxy.config.ConfigBean
@@ -384,6 +386,9 @@ fun buildConfig(
 
                         is NaiveBean ->
                             buildSingBoxOutboundNaiveBean(bean)
+
+                        is TsubasaBean ->
+                            buildSingBoxOutboundTsubasaBean(bean)
 
                         else -> throw IllegalStateException("can't reach")
                     }

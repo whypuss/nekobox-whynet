@@ -17,6 +17,7 @@ import io.nekohasekai.sagernet.fmt.v2ray.parseV2Ray
 import moe.matsuri.nb4a.proxy.anytls.parseAnytls
 import moe.matsuri.nb4a.proxy.whynet.parseWhyNet
 import moe.matsuri.nb4a.proxy.masque.parseMasque
+import moe.matsuri.nb4a.proxy.tsubasa.parseTsubasa
 import moe.matsuri.nb4a.proxy.snell.parseSnell
 import moe.matsuri.nb4a.utils.JavaUtil.gson
 import moe.matsuri.nb4a.utils.Util
@@ -238,6 +239,13 @@ suspend fun parseProxies(text: String): List<AbstractBean> {
             Logs.d("Try parse snell link: $this")
             runCatching {
                 entities.add(parseSnell(this))
+            }.onFailure {
+                Logs.w(it)
+            }
+        } else if (startsWith("tsubasa://")) {
+            Logs.d("Try parse tsubasa link: $this")
+            runCatching {
+                entities.add(parseTsubasa(this))
             }.onFailure {
                 Logs.w(it)
             }

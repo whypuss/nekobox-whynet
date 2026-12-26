@@ -4699,6 +4699,34 @@ public class SingBoxOptions {
 
     }
 
+    public static class Outbound_TsubasaOptions extends Outbound {
+
+        public String server;
+
+        public Integer server_port;
+
+        public String password;
+
+        public String transport;
+
+        public String obfs_prefix;
+
+        public String look;
+
+        public String sni;
+
+        public String also;
+
+        public String via;
+
+        public Boolean fec;
+
+        public Integer mtu;
+
+        public Integer paths;
+
+    }
+
     public static class Outbound_MasqueOptions extends Outbound {
 
         // Generate note: nested type DialerOptions

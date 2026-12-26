@@ -37,11 +37,13 @@ import (
 	"nekobox-mac/internal/device"
 	"nekobox-mac/internal/hysteriapin"
 	"nekobox-mac/internal/macos"
+	"nekobox-mac/internal/masque"
 	"nekobox-mac/internal/mihomobridge"
 	"nekobox-mac/internal/naive"
 	"nekobox-mac/internal/parser"
 	"nekobox-mac/internal/store"
 	"nekobox-mac/internal/stun"
+	"nekobox-mac/internal/tsubasa"
 	"nekobox-mac/internal/urltest"
 	"nekobox-mac/internal/whynet"
 	"nekobox-mac/internal/xraybridge"
@@ -928,6 +930,8 @@ func (e *Engine) createBox(cfgStr string, forTest bool) (*box.Box, context.Cance
 	outbounds := include.OutboundRegistry()
 	hysteriapin.Register(outbounds)
 	whynet.RegisterOutbound(outbounds)
+	masque.RegisterOutbound(outbounds)
+	tsubasa.RegisterOutbound(outbounds)
 	naive.RegisterOutbound(outbounds)
 	xraybridge.Register(outbounds)
 	mihomobridge.Register(outbounds)

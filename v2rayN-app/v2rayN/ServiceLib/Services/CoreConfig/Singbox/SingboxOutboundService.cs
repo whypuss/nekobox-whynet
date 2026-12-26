@@ -87,7 +87,8 @@ public partial class CoreConfigSingboxService
                 }
             }
 
-            if (_node.ConfigType is EConfigType.WireGuard or EConfigType.MASQUE)
+            if (_node.ConfigType == EConfigType.WireGuard
+                || (_node.ConfigType == EConfigType.MASQUE && _node.GetProtocolExtra().WarpPrivateKey.IsNullOrEmpty()))
             {
                 var endpoint = JsonUtils.Deserialize<Endpoints4Sbox>(txtOutbound);
                 FillEndpoint(endpoint);
@@ -355,6 +356,51 @@ public partial class CoreConfigSingboxService
                         outbound.down_mbps = protocolExtra.DownMbps is > 0 ? protocolExtra.DownMbps : null;
                         break;
                     }
+                case EConfigType.MASQUE:
+                    {
+                        outbound.type = "masque";
+                        outbound.private_key = protocolExtra.WarpPrivateKey.NullIfEmpty();
+                        outbound.public_key = protocolExtra.WarpPublicKey.NullIfEmpty();
+                        var addrParts = Utils.String2List(protocolExtra.WarpAddress);
+                        if (addrParts != null)
+                        {
+                            foreach (var a in addrParts)
+                            {
+                                var clean = a.Trim().Split('/')[0];
+                                if (clean.Contains(':'))
+                                {
+                                    outbound.ipv6 ??= clean;
+                                }
+                                else if (clean.IsNotEmpty())
+                                {
+                                    outbound.ip ??= clean;
+                                }
+                            }
+                        }
+                        outbound.ip ??= "172.16.0.2";
+                        outbound.uri = protocolExtra.MasqueUri.IsNullOrEmpty() ? "https://cloudflareaccess.com" : protocolExtra.MasqueUri;
+                        outbound.sni = _node.Sni.IsNullOrEmpty() ? "www.cloudflareaccess.com" : _node.Sni;
+                        outbound.mtu = protocolExtra.MasqueMtu is >= 576 and <= 1500 ? protocolExtra.MasqueMtu : 1280;
+                        outbound.udp = true;
+                        outbound.remote_dns_resolve = true;
+                        outbound.congestion_controller = protocolExtra.MasqueCongestionController.IsNullOrEmpty() ? "bbr" : protocolExtra.MasqueCongestionController;
+                        outbound.dns = Utils.String2List(protocolExtra.MasqueDns)?.Select(s => s.Trim()).Where(s => s.IsNotEmpty()).ToList() ?? ["1.1.1.1", "8.8.8.8"];
+                        break;
+                    }
+                case EConfigType.Tsubasa:
+                    {
+                        outbound.password = _node.Password;
+                        outbound.wire_transport = protocolExtra.TsubasaTransport.IsNullOrEmpty() ? "udp" : protocolExtra.TsubasaTransport;
+                        outbound.obfs_prefix = protocolExtra.TsubasaObfs.NullIfEmpty();
+                        outbound.look = protocolExtra.TsubasaLook.NullIfEmpty();
+                        outbound.sni = _node.Sni.NullIfEmpty();
+                        outbound.also = protocolExtra.TsubasaAlso.NullIfEmpty();
+                        outbound.via = protocolExtra.TsubasaVia.NullIfEmpty();
+                        outbound.fec = protocolExtra.TsubasaFec ?? true;
+                        outbound.mtu = protocolExtra.TsubasaMtu is >= 576 and <= 1500 ? protocolExtra.TsubasaMtu : null;
+                        outbound.paths = protocolExtra.TsubasaPaths is > 0 ? protocolExtra.TsubasaPaths : null;
+                        break;
+                    }
             }
 
             FillOutboundTls(outbound);
@@ -472,7 +518,8 @@ public partial class CoreConfigSingboxService
             {
                 return;
             }
-            if (_node.ConfigType is EConfigType.Shadowsocks or EConfigType.SOCKS or EConfigType.WireGuard or EConfigType.WhyNet)
+            if (_node.ConfigType is EConfigType.Shadowsocks or EConfigType.SOCKS or EConfigType.WireGuard or EConfigType.WhyNet or EConfigType.Tsubasa
+                || (_node.ConfigType == EConfigType.MASQUE && !_node.GetProtocolExtra().WarpPrivateKey.IsNullOrEmpty()))
             {
                 return;
             }

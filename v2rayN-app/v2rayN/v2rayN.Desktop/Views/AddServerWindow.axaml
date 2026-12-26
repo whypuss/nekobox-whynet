@@ -701,6 +701,112 @@
                             HorizontalAlignment="Left" />
                     </Grid>
                     <Grid
+                        x:Name="gridTsubasa"
+                        Grid.Row="2"
+                        ColumnDefinitions="220,*"
+                        IsVisible="False"
+                        RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto">
+
+                        <TextBlock
+                            Grid.Row="0"
+                            Grid.Column="0"
+                            Classes="FormLabel"
+                            Text="Password" />
+                        <TextBox
+                            x:Name="txtTsubasaPassword16"
+                            Grid.Row="0"
+                            Grid.Column="1"
+                            Margin="{StaticResource Margin4}" />
+
+                        <TextBlock
+                            Grid.Row="1"
+                            Grid.Column="0"
+                            Classes="FormLabel"
+                            Text="Transport" />
+                        <ComboBox
+                            x:Name="cmbTsubasaTransport16"
+                            Grid.Row="1"
+                            Grid.Column="1"
+                            Width="220"
+                            Margin="{StaticResource Margin4}" />
+
+                        <TextBlock
+                            Grid.Row="2"
+                            Grid.Column="0"
+                            Classes="FormLabel"
+                            Text="Obfs" />
+                        <ComboBox
+                            x:Name="cmbTsubasaObfs16"
+                            Grid.Row="2"
+                            Grid.Column="1"
+                            Width="220"
+                            Margin="{StaticResource Margin4}" />
+
+                        <TextBlock
+                            Grid.Row="3"
+                            Grid.Column="0"
+                            Classes="FormLabel"
+                            Text="Look" />
+                        <ComboBox
+                            x:Name="cmbTsubasaLook16"
+                            Grid.Row="3"
+                            Grid.Column="1"
+                            Width="220"
+                            Margin="{StaticResource Margin4}" />
+
+                        <TextBlock
+                            Grid.Row="4"
+                            Grid.Column="0"
+                            Classes="FormLabel"
+                            Text="SNI" />
+                        <TextBox
+                            x:Name="txtTsubasaSni16"
+                            Grid.Row="4"
+                            Grid.Column="1"
+                            Margin="{StaticResource Margin4}"
+                            PlaceholderText="Optional (required when Look is set)" />
+
+                        <TextBlock
+                            Grid.Row="5"
+                            Grid.Column="0"
+                            Classes="FormLabel"
+                            Text="Paths" />
+                        <TextBox
+                            x:Name="txtTsubasaPaths16"
+                            Grid.Row="5"
+                            Grid.Column="1"
+                            Width="220"
+                            Margin="{StaticResource Margin4}"
+                            HorizontalAlignment="Left"
+                            PlaceholderText="1" />
+
+                        <TextBlock
+                            Grid.Row="6"
+                            Grid.Column="0"
+                            Classes="FormLabel"
+                            Text="MTU" />
+                        <TextBox
+                            x:Name="txtTsubasaMtu16"
+                            Grid.Row="6"
+                            Grid.Column="1"
+                            Width="220"
+                            Margin="{StaticResource Margin4}"
+                            HorizontalAlignment="Left"
+                            PlaceholderText="1452" />
+
+                        <TextBlock
+                            Grid.Row="7"
+                            Grid.Column="0"
+                            Classes="FormLabel"
+                            Text="FEC" />
+                        <ToggleSwitch
+                            x:Name="togTsubasaFec16"
+                            Grid.Row="7"
+                            Grid.Column="1"
+                            Margin="{StaticResource Margin4}"
+                            HorizontalAlignment="Left" />
+                    </Grid>
+                    <Grid
                         x:Name="gridNaive"
                         Grid.Row="2"
                         ColumnDefinitions="220,*"

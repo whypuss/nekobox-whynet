@@ -1,8 +1,6 @@
 module nekobox-mac
 
-go 1.27.3
-
-toolchain go1.27.4
+go 1.27.5
 
 require (
 	github.com/klauspost/compress v1.20.3
@@ -24,6 +22,7 @@ require (
 
 require (
 	filippo.io/edwards25519 v1.2.0 // indirect
+	github.com/AFK-in-RL/tsubasa v1.312.25 // indirect
 	github.com/RyuaNerin/go-krypto v1.3.0 // indirect
 	github.com/Yawning/aez v0.0.0-20211027044916-e49e68abd344 // indirect
 	github.com/ajg/form v1.7.1 // indirect
@@ -279,4 +278,3 @@ require (
 	lukechampine.com/blake3 v1.4.1 // indirect
 	zombiezen.com/go/capnproto2 v2.18.2+incompatible // indirect
 )
-

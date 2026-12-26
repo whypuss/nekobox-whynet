@@ -91,6 +91,30 @@ public partial class AddServerViewModel : MyReactiveObject, ICloseable
     public partial int? WhyNetUdpPort { get; set; }
 
     [Reactive]
+    public partial string TsubasaTransport { get; set; }
+
+    [Reactive]
+    public partial string TsubasaObfs { get; set; }
+
+    [Reactive]
+    public partial string TsubasaLook { get; set; }
+
+    [Reactive]
+    public partial string TsubasaAlso { get; set; }
+
+    [Reactive]
+    public partial string TsubasaVia { get; set; }
+
+    [Reactive]
+    public partial bool TsubasaFec { get; set; }
+
+    [Reactive]
+    public partial int? TsubasaMtu { get; set; }
+
+    [Reactive]
+    public partial int? TsubasaPaths { get; set; }
+
+    [Reactive]
     public partial string HttpHeadersJson { get; set; }
 
     [Reactive]
@@ -468,6 +492,14 @@ public partial class AddServerViewModel : MyReactiveObject, ICloseable
         NaiveQuic = protocolExtra.NaiveQuic ?? false;
         WhyNetMode = protocolExtra.WhyNetMode.IsNullOrEmpty() ? "hybrid" : protocolExtra.WhyNetMode!;
         WhyNetUdpPort = protocolExtra.WhyNetUdpPort is > 0 and < 65536 ? protocolExtra.WhyNetUdpPort : null;
+        TsubasaTransport = protocolExtra.TsubasaTransport.IsNullOrEmpty() ? "udp" : protocolExtra.TsubasaTransport!;
+        TsubasaObfs = protocolExtra.TsubasaObfs ?? "tls";
+        TsubasaLook = protocolExtra.TsubasaLook ?? string.Empty;
+        TsubasaAlso = protocolExtra.TsubasaAlso ?? string.Empty;
+        TsubasaVia = protocolExtra.TsubasaVia ?? string.Empty;
+        TsubasaFec = protocolExtra.TsubasaFec ?? true;
+        TsubasaMtu = protocolExtra.TsubasaMtu is >= 576 and <= 1500 ? protocolExtra.TsubasaMtu : null;
+        TsubasaPaths = protocolExtra.TsubasaPaths is > 0 ? protocolExtra.TsubasaPaths : null;
         HttpHeadersJson = protocolExtra.HttpHeaders ?? string.Empty;
         Hy2RealmUrl = protocolExtra.Hy2RealmUrl ?? string.Empty;
         GeckoMinPacketSize = protocolExtra.GeckoMinPacketSize.ToInt();
@@ -625,6 +657,14 @@ public partial class AddServerViewModel : MyReactiveObject, ICloseable
             NaiveQuic = NaiveQuic ? true : null,
             WhyNetMode = WhyNetMode.NullIfEmpty(),
             WhyNetUdpPort = WhyNetUdpPort is > 0 and < 65536 ? WhyNetUdpPort : null,
+            TsubasaTransport = TsubasaTransport.NullIfEmpty(),
+            TsubasaObfs = TsubasaObfs.NullIfEmpty(),
+            TsubasaLook = TsubasaLook.NullIfEmpty(),
+            TsubasaAlso = TsubasaAlso.NullIfEmpty(),
+            TsubasaVia = TsubasaVia.NullIfEmpty(),
+            TsubasaFec = TsubasaFec,
+            TsubasaMtu = TsubasaMtu is >= 576 and <= 1500 ? TsubasaMtu : null,
+            TsubasaPaths = TsubasaPaths is > 0 ? TsubasaPaths : null,
             Hy2RealmUrl = realm?.ToUri().NullIfEmpty(),
             GeckoMinPacketSize = GeckoMinPacketSize > 0 ? GeckoMinPacketSize.ToString() : null,
             GeckoMaxPacketSize = GeckoMaxPacketSize > 0 ? GeckoMaxPacketSize.ToString() : null,

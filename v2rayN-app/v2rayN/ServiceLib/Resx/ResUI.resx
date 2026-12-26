@@ -1440,6 +1440,9 @@
   <data name="menuAddWhyNetServer" xml:space="preserve">
     <value>Add [WhyNet]</value>
   </data>
+  <data name="menuAddTsubasaServer" xml:space="preserve">
+    <value>Add [Tsubasa]</value>
+  </data>
   <data name="TbRemoteDNS" xml:space="preserve">
     <value>Remote DNS</value>
   </data>

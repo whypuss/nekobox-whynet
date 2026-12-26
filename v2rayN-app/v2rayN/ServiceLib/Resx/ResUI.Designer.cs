@@ -860,6 +860,15 @@ namespace ServiceLib.Resx {
                 return ResourceManager.GetString("menuAddWhyNetServer", resourceCulture);
             }
         }
+
+        /// <summary>
+        ///   查找类似 Add [Tsubasa] 的本地化字符串。
+        /// </summary>
+        public static string menuAddTsubasaServer {
+            get {
+                return ResourceManager.GetString("menuAddTsubasaServer", resourceCulture);
+            }
+        }
         
         /// <summary>
         ///   查找类似 Add Child 的本地化字符串。

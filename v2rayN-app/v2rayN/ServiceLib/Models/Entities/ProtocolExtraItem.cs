@@ -50,12 +50,26 @@ public record ProtocolExtraItem
     public string? WhyNetMode { get; init; }
     public int? WhyNetUdpPort { get; init; }
 
+    // tsubasa
+    public string? TsubasaTransport { get; init; }
+    public string? TsubasaObfs { get; init; }
+    public string? TsubasaLook { get; init; }
+    public string? TsubasaAlso { get; init; }
+    public string? TsubasaVia { get; init; }
+    public bool? TsubasaFec { get; init; }
+    public int? TsubasaMtu { get; init; }
+    public int? TsubasaPaths { get; init; }
+
     // MASQUE
     public string? MasquePath { get; init; }
     public string? MasqueHeaders { get; init; }
     public string? WarpPublicKey { get; init; }
     public string? WarpPrivateKey { get; init; }
     public string? WarpAddress { get; init; }
+    public string? MasqueUri { get; init; }
+    public int? MasqueMtu { get; init; }
+    public string? MasqueDns { get; init; }
+    public string? MasqueCongestionController { get; init; }
 
     // group profile
     public string? GroupType { get; init; }

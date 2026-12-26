@@ -28,6 +28,8 @@ jobs:
   build-android:
     name: Build Android Signed APKs
     runs-on: ubuntu-latest
+    env:
+      GOTOOLCHAIN: auto
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -80,7 +82,7 @@ jobs:
         run: |
           export ANDROID_NDK_HOME="${ANDROID_HOME}/ndk/25.0.8775105"
           bash buildScript/lib/core/get_source.sh
-          (cd libcore && go test -v ./whynet/... ./masque/... ./snell/... ./naive/...)
+          (cd libcore && go mod tidy && go test -v ./whynet/... ./masque/... ./snell/... ./naive/... ./tsubasa/...)
 
       - name: Build LibCore AAR
         if: steps.libcore-cache.outputs.cache-hit != 'true'
@@ -179,8 +181,8 @@ jobs:
       - name: Run WhyNet Core & v2rayN Unit Tests
         run: |
           TAGS="with_gvisor,with_quic,with_wireguard,with_utls,with_clash_api,with_v2ray_api"
-          (cd mac/core && go test -v -tags "$TAGS" -ldflags "-checklinkname=0" ./internal/whynet/... ./cmd/sing-box-whynet/...)
-          (cd v2rayN-app && dotnet test --project ./v2rayN/ServiceLib.Tests -c Release -- --treenode-filter "/*/*/WhyNetFmtTests/*")
+          (cd mac/core && go test -v -tags "$TAGS" -ldflags "-checklinkname=0" ./internal/whynet/... ./internal/masque/... ./internal/tsubasa/... ./cmd/sing-box-whynet/...)
+          (cd v2rayN-app && dotnet test --project ./v2rayN/ServiceLib.Tests -c Release -- --treenode-filter "/*/*/WhyNetFmtTests/*" && dotnet test --project ./v2rayN/ServiceLib.Tests -c Release -- --treenode-filter "/*/*/TsubasaFmtTests/*")
 
       - name: Build Custom sing-box-whynet (arm64 + amd64)
         working-directory: mac/core
@@ -288,8 +290,8 @@ jobs:
         shell: bash
         run: |
           TAGS="with_gvisor,with_quic,with_wireguard,with_utls,with_clash_api,with_v2ray_api"
-          (cd mac/core && go test -v -tags "$TAGS" -ldflags "-checklinkname=0" ./internal/whynet/... ./cmd/sing-box-whynet/...)
-          (cd v2rayN-app && dotnet test --project ./v2rayN/ServiceLib.Tests -c Release -- --treenode-filter "/*/*/WhyNetFmtTests/*")
+          (cd mac/core && go test -v -tags "$TAGS" -ldflags "-checklinkname=0" ./internal/whynet/... ./internal/masque/... ./internal/tsubasa/... ./cmd/sing-box-whynet/...)
+          (cd v2rayN-app && dotnet test --project ./v2rayN/ServiceLib.Tests -c Release -- --treenode-filter "/*/*/WhyNetFmtTests/*" && dotnet test --project ./v2rayN/ServiceLib.Tests -c Release -- --treenode-filter "/*/*/TsubasaFmtTests/*")
 
       - name: Build Custom sing-box-whynet.exe (amd64 + arm64)
         working-directory: mac/core

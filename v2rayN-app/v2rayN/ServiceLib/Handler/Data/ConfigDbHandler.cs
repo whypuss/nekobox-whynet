@@ -74,6 +74,7 @@ public static class ConfigDbHandler
             EConfigType.Naive => await AddNaiveServer(item),
             EConfigType.MASQUE => await AddMasqueServer(item),
             EConfigType.WhyNet => await AddWhyNetServer(item),
+            EConfigType.Tsubasa => await AddTsubasaServer(item),
             _ => -1,
         };
         return ret;
@@ -752,6 +753,28 @@ public static class ConfigDbHandler
         if (extra.WhyNetMode.IsNullOrEmpty())
         {
             profileItem.SetProtocolExtra(extra with { WhyNetMode = "hybrid" });
+        }
+        await AddServerCommon(profileItem, toFile);
+        return 0;
+    }
+
+    public static async Task<int> AddTsubasaServer(ProfileItem profileItem, bool toFile = true)
+    {
+        profileItem.ConfigType = EConfigType.Tsubasa;
+        profileItem.CoreType = ECoreType.sing_box;
+
+        profileItem.Address = profileItem.Address.TrimEx();
+        profileItem.Password = profileItem.Password.TrimEx();
+        profileItem.Network = string.Empty;
+        profileItem.StreamSecurity = string.Empty;
+        if (profileItem.Password.IsNullOrEmpty())
+        {
+            return -1;
+        }
+        var extra = profileItem.GetProtocolExtra();
+        if (extra.TsubasaTransport.IsNullOrEmpty())
+        {
+            profileItem.SetProtocolExtra(extra with { TsubasaTransport = "udp" });
         }
         await AddServerCommon(profileItem, toFile);
         return 0;
@@ -1531,6 +1554,7 @@ public static class ConfigDbHandler
                 EConfigType.Naive => await AddNaiveServer(profileItem, false),
                 EConfigType.MASQUE => await AddMasqueServer(profileItem, false),
                 EConfigType.WhyNet => await AddWhyNetServer(profileItem, false),
+                EConfigType.Tsubasa => await AddTsubasaServer(profileItem, false),
                 _ => -1,
             };
 
@@ -1886,6 +1910,7 @@ public static class ConfigDbHandler
                     EConfigType.Naive => await AddNaiveServer(profileItem, false),
                     EConfigType.MASQUE => await AddMasqueServer(profileItem, false),
                     EConfigType.WhyNet => await AddWhyNetServer(profileItem, false),
+                    EConfigType.Tsubasa => await AddTsubasaServer(profileItem, false),
                     EConfigType.PolicyGroup or EConfigType.ProxyChain => await AddServerCommon(profileItem, false),
                     EConfigType.Outbound => await AddCustomOutboundServer(profileItem, true, false),
                     _ => -1,

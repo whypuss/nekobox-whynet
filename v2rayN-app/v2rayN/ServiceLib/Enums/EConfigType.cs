@@ -17,6 +17,7 @@ public enum EConfigType
     Outbound = 13,
     MASQUE = 14,
     WhyNet = 15,
+    Tsubasa = 16,
     PolicyGroup = 101,
     ProxyChain = 102,
 }

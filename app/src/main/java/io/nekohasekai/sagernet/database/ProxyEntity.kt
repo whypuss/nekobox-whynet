@@ -44,6 +44,9 @@ import moe.matsuri.nb4a.proxy.masque.toUri
 import moe.matsuri.nb4a.proxy.snell.SnellBean
 import moe.matsuri.nb4a.proxy.snell.SnellSettingsActivity
 import moe.matsuri.nb4a.proxy.snell.toUri
+import moe.matsuri.nb4a.proxy.tsubasa.TsubasaBean
+import moe.matsuri.nb4a.proxy.tsubasa.TsubasaSettingsActivity
+import moe.matsuri.nb4a.proxy.tsubasa.toUri
 import moe.matsuri.nb4a.proxy.config.ConfigBean
 import moe.matsuri.nb4a.proxy.config.ConfigSettingActivity
 import moe.matsuri.nb4a.proxy.neko.*
@@ -80,6 +83,7 @@ data class ProxyEntity(
     var whyNetBean: WhyNetBean? = null,
     var masqueBean: MasqueBean? = null,
     var snellBean: SnellBean? = null,
+    var tsubasaBean: TsubasaBean? = null,
     var chainBean: ChainBean? = null,
     var nekoBean: NekoBean? = null,
     var configBean: ConfigBean? = null,
@@ -105,6 +109,7 @@ data class ProxyEntity(
         const val TYPE_WHYNET = 23
         const val TYPE_MASQUE = 24
         const val TYPE_SNELL = 25
+        const val TYPE_TSUBASA = 26
 
         const val TYPE_CONFIG = 998
         const val TYPE_NEKO = 999
@@ -192,6 +197,7 @@ data class ProxyEntity(
             TYPE_WHYNET -> whyNetBean = KryoConverters.whyNetDeserialize(byteArray)
             TYPE_MASQUE -> masqueBean = KryoConverters.masqueDeserialize(byteArray)
             TYPE_SNELL -> snellBean = KryoConverters.snellDeserialize(byteArray)
+            TYPE_TSUBASA -> tsubasaBean = KryoConverters.tsubasaDeserialize(byteArray)
             TYPE_CHAIN -> chainBean = KryoConverters.chainDeserialize(byteArray)
             TYPE_NEKO -> nekoBean = KryoConverters.nekoDeserialize(byteArray)
             TYPE_CONFIG -> configBean = KryoConverters.configDeserialize(byteArray)
@@ -216,6 +222,7 @@ data class ProxyEntity(
         TYPE_WHYNET -> "WhyNet"
         TYPE_MASQUE -> "MASQUE"
         TYPE_SNELL -> "Snell"
+        TYPE_TSUBASA -> "Tsubasa"
         TYPE_CHAIN -> chainName
         TYPE_NEKO -> nekoBean!!.displayType()
         TYPE_CONFIG -> configBean!!.displayType()
@@ -244,6 +251,7 @@ data class ProxyEntity(
             TYPE_WHYNET -> whyNetBean
             TYPE_MASQUE -> masqueBean
             TYPE_SNELL -> snellBean
+            TYPE_TSUBASA -> tsubasaBean
             TYPE_CHAIN -> chainBean
             TYPE_NEKO -> nekoBean
             TYPE_CONFIG -> configBean
@@ -284,6 +292,7 @@ data class ProxyEntity(
             is WhyNetBean -> toUri()
             is MasqueBean -> toUri()
             is SnellBean -> toUri()
+            is TsubasaBean -> toUri()
             is NekoBean -> ""
             else -> toUniversalLink()
         }
@@ -477,6 +486,11 @@ data class ProxyEntity(
                 snellBean = bean
             }
 
+            is TsubasaBean -> {
+                type = TYPE_TSUBASA
+                tsubasaBean = bean
+            }
+
             is ChainBean -> {
                 type = TYPE_CHAIN
                 chainBean = bean
@@ -517,6 +531,7 @@ data class ProxyEntity(
                 TYPE_WHYNET -> WhyNetSettingsActivity::class.java
                 TYPE_MASQUE -> MasqueSettingsActivity::class.java
                 TYPE_SNELL -> SnellSettingsActivity::class.java
+                TYPE_TSUBASA -> TsubasaSettingsActivity::class.java
                 TYPE_CHAIN -> ChainSettingsActivity::class.java
                 TYPE_CONFIG -> ConfigSettingActivity::class.java
                 else -> throw IllegalArgumentException()

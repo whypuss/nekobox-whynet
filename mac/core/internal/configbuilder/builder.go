@@ -530,7 +530,7 @@ func buildOutbound(p store.Profile, tag string, globalAllowInsecure bool) (map[s
 	insecure := globalAllowInsecure || getB("allowInsecure")
 
 	// Explicit core selection overrides
-	if strings.EqualFold(p.Core, "mihomo") && p.Type != "naive" && p.Type != "whynet" {
+	if strings.EqualFold(p.Core, "mihomo") && p.Type != "naive" && p.Type != "whynet" && p.Type != "tsubasa" {
 		if p.Type != "snell" || getI("version", 4) < 6 {
 			return buildMihomoOutbound(p, tag, insecure), nil
 		}
@@ -811,6 +811,45 @@ func buildOutbound(p store.Profile, tag string, globalAllowInsecure bool) (map[s
 		}
 		if downMbps := getI("downMbps", getI("down_mbps", 0)); downMbps > 0 {
 			ob["down_mbps"] = downMbps
+		}
+		return ob, nil
+
+	case "tsubasa":
+		ob := map[string]any{
+			"type":        "tsubasa",
+			"tag":         tag,
+			"server":      p.Address,
+			"server_port": p.Port,
+			"password":    getS("password"),
+			"transport":   firstNonEmpty(getS("transport"), "udp"),
+			"fec":         true,
+		}
+		if _, ok := p.Params["fec"]; ok {
+			ob["fec"] = getB("fec")
+		}
+		if getB("obfs") {
+			ob["obfs"] = true
+		}
+		if v := firstNonEmpty(getS("obfsPrefix"), getS("obfs_prefix")); v != "" {
+			ob["obfs_prefix"] = v
+		}
+		if v := getS("look"); v != "" {
+			ob["look"] = v
+		}
+		if v := getS("sni"); v != "" {
+			ob["sni"] = v
+		}
+		if v := getS("also"); v != "" {
+			ob["also"] = v
+		}
+		if v := getS("via"); v != "" {
+			ob["via"] = v
+		}
+		if mtu := getI("mtu", 0); mtu > 0 {
+			ob["mtu"] = mtu
+		}
+		if paths := getI("paths", 0); paths > 0 {
+			ob["paths"] = paths
 		}
 		return ob, nil
 

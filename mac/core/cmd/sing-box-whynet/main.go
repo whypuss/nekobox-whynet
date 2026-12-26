@@ -28,7 +28,9 @@ import (
 	"github.com/sagernet/sing/service/filemanager"
 
 	"nekobox-mac/internal/hysteriapin"
+	"nekobox-mac/internal/masque"
 	"nekobox-mac/internal/naive"
+	"nekobox-mac/internal/tsubasa"
 	"nekobox-mac/internal/whynet"
 )
 
@@ -101,6 +103,8 @@ func newBaseContext(disableColor bool) context.Context {
 	outbounds := include.OutboundRegistry()
 	hysteriapin.Register(outbounds)
 	whynet.RegisterOutbound(outbounds)
+	masque.RegisterOutbound(outbounds)
+	tsubasa.RegisterOutbound(outbounds)
 	naive.RegisterOutbound(outbounds)
 
 	return box.Context(

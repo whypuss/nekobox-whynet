@@ -163,6 +163,25 @@ public class Outbound4Sbox : BaseServer4Sbox
     public bool? insecure { get; set; }
     public string? pin_sha256 { get; set; }
     public int? udp_port { get; set; }
+    // masque (WARP H3)
+    public string? private_key { get; set; }
+    public string? public_key { get; set; }
+    public string? ip { get; set; }
+    public string? ipv6 { get; set; }
+    public string? uri { get; set; }
+    public int? mtu { get; set; }
+    public bool? udp { get; set; }
+    public bool? remote_dns_resolve { get; set; }
+    public List<string>? dns { get; set; }
+    public string? congestion_controller { get; set; }
+    // tsubasa
+    public string? wire_transport { get; set; }
+    public string? obfs_prefix { get; set; }
+    public string? look { get; set; }
+    public string? also { get; set; }
+    public string? via { get; set; }
+    public bool? fec { get; set; }
+    public int? paths { get; set; }
 }
 
 public class Endpoints4Sbox : BaseServer4Sbox

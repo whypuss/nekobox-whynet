@@ -53,6 +53,7 @@
                         <MenuItem x:Name="menuAddAnytlsServer" Header="{x:Static resx:ResUI.menuAddAnytlsServer}" />
                         <MenuItem x:Name="menuAddNaiveServer" Header="{x:Static resx:ResUI.menuAddNaiveServer}" />
                         <MenuItem x:Name="menuAddWhyNetServer" Header="{x:Static resx:ResUI.menuAddWhyNetServer}" />
+                        <MenuItem x:Name="menuAddTsubasaServer" Header="{x:Static resx:ResUI.menuAddTsubasaServer}" />
                     </MenuItem>
 
                     <MenuItem Header="{x:Static resx:ResUI.menuSubscription}">

@@ -1,10 +1,9 @@
 module libcore
 
-go 1.23.1
-
-toolchain go1.23.6
+go 1.27.5
 
 require (
+	github.com/AFK-in-RL/tsubasa v1.312.25
 	github.com/matsuridayo/libneko v1.0.0 // replaced
 	github.com/metacubex/utls v1.8.4
 	github.com/miekg/dns v1.1.67

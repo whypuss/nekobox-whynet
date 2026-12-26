@@ -127,6 +127,8 @@ func ParseURI(link string) (store.Profile, error) {
 		return parseAnyTLS(link)
 	case "whynet":
 		return parseWhyNet(link)
+	case "tsubasa":
+		return parseTsubasa(link)
 	case "wg", "wireguard":
 		return parseWireGuardURI(link, false)
 	case "awg", "amneziawg":
@@ -733,6 +735,50 @@ func parseWhyNet(link string) (store.Profile, error) {
 	return store.Profile{
 		Name:     decodeFragment(u.Fragment, host, port),
 		Type:     "whynet",
+		Core:     "sing-box",
+		Address:  host,
+		Port:     port,
+		Params:   params,
+		ShareURI: link,
+	}, nil
+}
+
+func parseTsubasa(link string) (store.Profile, error) {
+	u, err := url.Parse(strings.TrimSpace(link))
+	if err != nil {
+		return store.Profile{}, err
+	}
+	host, port := splitHostPortDefault(u.Host, 15300)
+	pw := ""
+	if u.User != nil {
+		pw = u.User.Username()
+		if p2, ok := u.User.Password(); ok {
+			pw += ":" + p2
+		}
+	}
+	q := u.Query()
+	obfsPrefix := strings.ToLower(strings.TrimSpace(q.Get("obfs")))
+	obfsOn := obfsPrefix != "" && obfsPrefix != "none"
+	fec := true
+	if fv := q.Get("fec"); fv != "" {
+		fec = isTruthy(fv)
+	}
+	params := map[string]any{
+		"password":   pw,
+		"transport":  firstNonEmpty(strings.ToLower(q.Get("transport")), "udp"),
+		"obfs":       obfsOn,
+		"obfsPrefix": obfsPrefix,
+		"look":       strings.ToLower(q.Get("look")),
+		"sni":        q.Get("sni"),
+		"also":       q.Get("also"),
+		"via":        q.Get("via"),
+		"fec":        fec,
+		"mtu":        intVal(q.Get("mtu"), 1452),
+		"paths":      intVal(q.Get("paths"), 1),
+	}
+	return store.Profile{
+		Name:     decodeFragment(u.Fragment, host, port),
+		Type:     "tsubasa",
 		Core:     "sing-box",
 		Address:  host,
 		Port:     port,
@@ -1400,6 +1446,33 @@ func ExportShareURI(p store.Profile) string {
 			q.Set("down", strconv.Itoa(dnM))
 		}
 		return fmt.Sprintf("whynet://%s@%s?%s#%s", url.QueryEscape(firstNonEmpty(getS("token"), getS("password"))), hostPort, q.Encode(), frag)
+
+	case "tsubasa":
+		q := url.Values{}
+		if v := getS("transport"); v != "" && v != "udp" {
+			q.Set("transport", v)
+		}
+		if v := firstNonEmpty(getS("obfsPrefix"), getS("obfs_prefix")); v != "" && v != "none" {
+			q.Set("obfs", v)
+		} else if isTruthy(getS("obfs")) {
+			q.Set("obfs", "tls")
+		}
+		if v := getS("look"); v != "" {
+			q.Set("look", v)
+		}
+		if v := getS("sni"); v != "" {
+			q.Set("sni", v)
+		}
+		if v := getS("also"); v != "" {
+			q.Set("also", v)
+		}
+		if v := getS("via"); v != "" {
+			q.Set("via", v)
+		}
+		if qStr := q.Encode(); qStr != "" {
+			return fmt.Sprintf("tsubasa://%s@%s?%s#%s", url.QueryEscape(getS("password")), hostPort, qStr, frag)
+		}
+		return fmt.Sprintf("tsubasa://%s@%s#%s", url.QueryEscape(getS("password")), hostPort, frag)
 
 	case "snell":
 		q := url.Values{}

@@ -21,6 +21,7 @@ import moe.matsuri.nb4a.proxy.shadowtls.ShadowTLSBean;
 import moe.matsuri.nb4a.proxy.whynet.WhyNetBean;
 import moe.matsuri.nb4a.proxy.masque.MasqueBean;
 import moe.matsuri.nb4a.proxy.snell.SnellBean;
+import moe.matsuri.nb4a.proxy.tsubasa.TsubasaBean;
 import io.nekohasekai.sagernet.fmt.socks.SOCKSBean;
 import io.nekohasekai.sagernet.fmt.ssh.SSHBean;
 import io.nekohasekai.sagernet.fmt.trojan.TrojanBean;
@@ -168,6 +169,12 @@ public class KryoConverters {
     public static SnellBean snellDeserialize(byte[] bytes) {
         if (JavaUtil.isEmpty(bytes)) return null;
         return deserialize(new SnellBean(), bytes);
+    }
+
+    @TypeConverter
+    public static TsubasaBean tsubasaDeserialize(byte[] bytes) {
+        if (JavaUtil.isEmpty(bytes)) return null;
+        return deserialize(new TsubasaBean(), bytes);
     }
 
 

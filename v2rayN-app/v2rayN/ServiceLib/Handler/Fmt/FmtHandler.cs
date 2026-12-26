@@ -20,7 +20,9 @@ public class FmtHandler
                 EConfigType.WireGuard => WireguardFmt.ToUri(item),
                 EConfigType.Anytls => AnytlsFmt.ToUri(item),
                 EConfigType.Naive => NaiveFmt.ToUri(item),
+                EConfigType.MASQUE => MasqueFmt.ToUri(item),
                 EConfigType.WhyNet => WhyNetFmt.ToUri(item),
+                EConfigType.Tsubasa => TsubasaFmt.ToUri(item),
                 _ => null,
             };
 
@@ -99,6 +101,14 @@ public class FmtHandler
             else if (str.StartsWith(Global.ProtocolShares[EConfigType.WhyNet]))
             {
                 return WhyNetFmt.Resolve(str, out msg);
+            }
+            else if (str.StartsWith(Global.ProtocolShares[EConfigType.Tsubasa]))
+            {
+                return TsubasaFmt.Resolve(str, out msg);
+            }
+            else if (str.StartsWith(Global.ProtocolShares[EConfigType.MASQUE]))
+            {
+                return MasqueFmt.Resolve(str, out msg);
             }
             else
             {

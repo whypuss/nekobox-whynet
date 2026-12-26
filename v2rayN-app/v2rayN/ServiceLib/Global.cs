@@ -250,7 +250,9 @@ public class Global
         { EConfigType.WireGuard, "wireguard://" },
         { EConfigType.Anytls, "anytls://" },
         { EConfigType.Naive, "naive://" },
-        { EConfigType.WhyNet, "whynet://" }
+        { EConfigType.MASQUE, "masque://" },
+        { EConfigType.WhyNet, "whynet://" },
+        { EConfigType.Tsubasa, "tsubasa://" }
     };
 
     public static readonly Dictionary<EConfigType, string> ProtocolTypes = new()
@@ -268,6 +270,7 @@ public class Global
         { EConfigType.Naive, "naive" },
         { EConfigType.MASQUE, "masque" },
         { EConfigType.WhyNet, "whynet" },
+        { EConfigType.Tsubasa, "tsubasa" },
     };
 
     public static readonly List<string> WhyNetModes =
@@ -275,6 +278,26 @@ public class Global
         "hybrid",
         "tls",
         "udp"
+    ];
+
+    public static readonly List<string> TsubasaTransports =
+    [
+        "udp",
+        "faketcp",
+        "faketcp-auto"
+    ];
+
+    public static readonly List<string> TsubasaObfsPrefixes =
+    [
+        "tls",
+        "none"
+    ];
+
+    public static readonly List<string> TsubasaLooks =
+    [
+        "",
+        "quic",
+        "tls"
     ];
 
     public static readonly List<string> VmessSecurities =
@@ -401,6 +424,7 @@ public class Global
         EConfigType.Anytls,
         EConfigType.Naive,
         EConfigType.WhyNet,
+        EConfigType.Tsubasa,
         EConfigType.WireGuard,
         EConfigType.MASQUE,
         EConfigType.SOCKS,

@@ -1,0 +1,31 @@
+{
+	"log": {
+		"access": "Vaccess.log",
+		"error": "Verror.log",
+		"loglevel": "warning"
+	},
+	"inbounds": [],
+	"outbounds": [
+		{
+			"protocol": "freedom",
+			"tag": "direct"
+		},
+		{
+			"protocol": "freedom",
+			"tag": "block",
+			"settings": {
+				"firewall": [
+					{
+						"action": "block",
+						"delay": 0,
+						"logLevel": "none"
+					}
+				]
+			}
+		}
+	],
+	"routing": {
+		"domainStrategy": "IPIfNonMatch",
+		"rules": []
+	}
+}

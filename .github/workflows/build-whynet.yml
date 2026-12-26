@@ -139,11 +139,13 @@ jobs:
           if-no-files-found: error
 
   build-macos:
-    name: Build macOS DMGs (Universal + arm64 + x64)
+    name: Build v2rayN WhyNet macOS DMGs (arm64 + x64)
     if: ${{ github.event.inputs.android_only != 'true' && !endsWith(github.ref, '-apk') }}
     runs-on: macos-latest
     env:
       GOTOOLCHAIN: auto
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+      DOTNET_NOLOGO: '1'
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -154,7 +156,12 @@ jobs:
           go-version-file: mac/core/go.mod
           cache-dependency-path: mac/core/go.sum
 
-      - name: Resolve macOS Version
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Resolve Version
         id: meta
         run: |
           if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
@@ -164,54 +171,84 @@ jobs:
             VER="${VER#v}"
           else
             VER="$(grep -E '^VERSION_NAME=' nb4a.properties | cut -d= -f2)"
-            VER="${VER:-1.7.0}"
+            VER="${VER:-2.1.0}"
           fi
           echo "version=${VER}" >> "$GITHUB_OUTPUT"
           echo "Resolved macOS version: ${VER}"
 
-      - name: Run macOS Tri-Core + WhyNet + Naive Unit Tests
-        working-directory: mac
-        run: make test
+      - name: Run WhyNet Core & v2rayN Unit Tests
+        run: |
+          TAGS="with_gvisor,with_quic,with_wireguard,with_utls,with_clash_api,with_v2ray_api"
+          (cd mac/core && go test -v -tags "$TAGS" -ldflags "-checklinkname=0" ./internal/whynet/... ./cmd/sing-box-whynet/...)
+          dotnet test v2rayN-app/v2rayN/ServiceLib.Tests/ServiceLib.Tests.csproj -c Release --filter "FullyQualifiedName~WhyNetFmtTests"
 
-      - name: Build & Package macOS DMGs
-        working-directory: mac
+      - name: Build Custom sing-box-whynet (arm64 + amd64)
+        working-directory: mac/core
+        run: |
+          mkdir -p ../../dist-singbox-macos
+          SING_VER="$(go list -m -f '{{.Version}}' github.com/sagernet/sing-box | sed 's/^v//')"
+          TAGS="with_gvisor,with_quic,with_wireguard,with_utls,with_clash_api,with_v2ray_api"
+          LDFLAGS="-s -w -checklinkname=0 -X github.com/sagernet/sing-box/constant.Version=${SING_VER}"
+          CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -tags "$TAGS" -ldflags "$LDFLAGS" -o ../../dist-singbox-macos/sing-box-arm64 ./cmd/sing-box-whynet
+          CGO_ENABLED=0 GOOS=darwin GOARCH=amd64 go build -tags "$TAGS" -ldflags "$LDFLAGS" -o ../../dist-singbox-macos/sing-box-x64 ./cmd/sing-box-whynet
+          ls -lh ../../dist-singbox-macos/
+
+      - name: Install DMG Packaging Tools
+        run: brew install create-dmg p7zip wget
+
+      - name: Build & Package v2rayN WhyNet macOS DMGs (arm64 + x64)
         env:
-          VERSION: ${{ steps.meta.outputs.version }}
-          SIGN_IDENTITY: ${{ secrets.APPLE_SIGN_IDENTITY || '-' }}
-          NOTARY_APPLE_ID: ${{ secrets.APPLE_NOTARY_ID }}
-          NOTARY_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-          NOTARY_PASSWORD: ${{ secrets.APPLE_NOTARY_PASSWORD }}
+          VER: ${{ steps.meta.outputs.version }}
         run: |
-          rm -f dist/*.dmg dist/SHA256SUMS*.txt
-          make dmg-all
-          (cd dist && shasum -a 256 *.dmg > SHA256SUMS-macos.txt)
-          cat dist/SHA256SUMS-macos.txt
+          mkdir -p dist-macos
+          for ARCH in arm64 x64; do
+            RID="osx-${ARCH}"
+            PKG_ARCH="macos-${ARCH}"
+            if [ "$ARCH" = "x64" ]; then
+              PKG_ARCH="macos-64"
+            fi
+            OUT_DIR="${GITHUB_WORKSPACE}/v2rayn-out-${ARCH}"
+            rm -rf "$OUT_DIR"
+            mkdir -p "$OUT_DIR"
+            dotnet publish v2rayN-app/v2rayN/AmazTool/AmazTool.csproj -c Release -r "$RID" -p:SelfContained=true -p:PublishTrimmed=true -p:IsAot=false -o "$OUT_DIR"
+            dotnet publish v2rayN-app/v2rayN/v2rayN.Desktop/v2rayN.Desktop.csproj -c Release -r "$RID" -p:SelfContained=true -p:IsAot=false -o "$OUT_DIR"
+            find "$OUT_DIR" -type f \( -name '*.pdb' -o -name '*.debug' -o -name '*.dbg' -o -name '*.sym' \) -delete
+            find "$OUT_DIR" -name '*.dSYM' -exec rm -rf {} +
 
-      - name: Verify Universal & Single-Arch Binaries
-        working-directory: mac
-        run: |
-          lipo -info build/core/nekobox-core-arm64 | grep -q "arm64"
-          lipo -info build/core/nekobox-core-amd64 | grep -q "x86_64"
-          lipo -info build/core/nekobox-core | grep -q "arm64"
-          lipo -info build/core/nekobox-core | grep -q "x86_64"
-          ./build/core/nekobox-core --version
-          ls -lh dist/
+            chmod +x v2rayN-app/scripts/package-osx.sh
+            WORK_DMG="${GITHUB_WORKSPACE}/dmg-work-${ARCH}"
+            rm -rf "$WORK_DMG"
+            mkdir -p "$WORK_DMG"
+            (
+              cd "$WORK_DMG"
+              "${GITHUB_WORKSPACE}/v2rayN-app/scripts/package-osx.sh" \
+                "$PKG_ARCH" \
+                "$OUT_DIR" \
+                "$VER" \
+                "${GITHUB_WORKSPACE}/dist-singbox-macos/sing-box-${ARCH}" \
+                "${GITHUB_WORKSPACE}/dist-macos/v2rayN-WhyNet-${VER}-macos-${ARCH}.dmg"
+            )
+          done
+          (cd dist-macos && shasum -a 256 *.dmg > SHA256SUMS-macos.txt && cat SHA256SUMS-macos.txt)
+          ls -lh dist-macos/
 
       - name: Upload macOS Artifacts
         uses: actions/upload-artifact@v4
         with:
           name: nekobox-macos-dmgs
           path: |
-            mac/dist/*.dmg
-            mac/dist/SHA256SUMS-macos.txt
+            dist-macos/*.dmg
+            dist-macos/SHA256SUMS-macos.txt
           if-no-files-found: error
 
   build-windows:
-    name: Build Windows EXEs (amd64 + x86 + arm64)
+    name: Build v2rayN WhyNet Windows EXEs (x64 + arm64)
     if: ${{ github.event.inputs.android_only != 'true' && !endsWith(github.ref, '-apk') }}
     runs-on: windows-latest
     env:
       GOTOOLCHAIN: auto
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+      DOTNET_NOLOGO: '1'
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -222,7 +259,14 @@ jobs:
           go-version-file: mac/core/go.mod
           cache-dependency-path: mac/core/go.sum
 
-      - name: Resolve Windows Version
+      - name: Setup .NET 8 Runtime & .NET 10 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: |
+            8.0.x
+            10.0.x
+
+      - name: Resolve Version
         id: meta
         shell: bash
         run: |
@@ -233,47 +277,59 @@ jobs:
             VER="${VER#v}"
           else
             VER="$(grep -E '^VERSION_NAME=' nb4a.properties | cut -d= -f2)"
-            VER="${VER:-1.7.1}"
+            VER="${VER:-2.1.0}"
           fi
+          SEMVER="$(echo "$VER" | sed -E 's/^([0-9]+\.[0-9]+\.[0-9]+).*/\1/')"
           echo "version=${VER}" >> "$GITHUB_OUTPUT"
-          echo "Resolved Windows version: ${VER}"
+          echo "semver=${SEMVER}" >> "$GITHUB_OUTPUT"
+          echo "Resolved Windows version: ${VER} (MSI semver: ${SEMVER})"
 
-      - name: Install rsrc for .ico Resource Embedding
-        shell: bash
-        run: go install github.com/akavel/rsrc@latest
-
-      - name: Run Windows Go Unit Tests
-        working-directory: mac/core
+      - name: Run WhyNet Core & v2rayN Unit Tests
         shell: bash
         run: |
-          go test -tags "with_gvisor,with_quic,with_wireguard,with_utls,with_clash_api,with_v2ray_api" -ldflags "-checklinkname=0" ./internal/whynet/... ./internal/naive/... ./internal/parser/... ./internal/configbuilder/...
-
-      - name: Build Windows amd64, x86 (32-bit) & arm64 EXEs
-        working-directory: mac/core
-        shell: bash
-        env:
-          VER: ${{ steps.meta.outputs.version }}
-        run: |
-          mkdir -p ../../dist-windows
-          SING_VER="$(go list -m -f '{{.Version}}' github.com/sagernet/sing-box | sed 's/^v//')"
-          MIHOMO_VER="$(go list -m -f '{{.Version}}' github.com/metacubex/mihomo | sed 's/^v//')"
           TAGS="with_gvisor,with_quic,with_wireguard,with_utls,with_clash_api,with_v2ray_api"
-          LDFLAGS="-H=windowsgui -s -w -checklinkname=0 -X nekobox-mac/internal/engine.AppVersion=${VER}-windows -X github.com/sagernet/sing-box/constant.Version=${SING_VER} -X github.com/metacubex/mihomo/constant.Version=${MIHOMO_VER}"
+          (cd mac/core && go test -v -tags "$TAGS" -ldflags "-checklinkname=0" ./internal/whynet/... ./cmd/sing-box-whynet/...)
+          dotnet test v2rayN-app/v2rayN/ServiceLib.Tests/ServiceLib.Tests.csproj -c Release --filter "FullyQualifiedName~WhyNetFmtTests"
 
-          rsrc -arch amd64 -ico ../assets/icon.ico -o cmd/nekobox-core/rsrc_windows_amd64.syso
-          CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -tags "$TAGS" -ldflags "$LDFLAGS" -o "../../dist-windows/NekoBox-Windows-${VER}-amd64.exe" ./cmd/nekobox-core
-          rm -f cmd/nekobox-core/rsrc_windows_amd64.syso
+      - name: Build Custom sing-box-whynet.exe (amd64 + arm64)
+        working-directory: mac/core
+        shell: bash
+        run: |
+          mkdir -p ../../dist-singbox-windows
+          SING_VER="$(go list -m -f '{{.Version}}' github.com/sagernet/sing-box | sed 's/^v//')"
+          TAGS="with_gvisor,with_quic,with_wireguard,with_utls,with_clash_api,with_v2ray_api"
+          LDFLAGS="-s -w -checklinkname=0 -X github.com/sagernet/sing-box/constant.Version=${SING_VER}"
+          CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -tags "$TAGS" -ldflags "$LDFLAGS" -o ../../dist-singbox-windows/sing-box-x64.exe ./cmd/sing-box-whynet
+          CGO_ENABLED=0 GOOS=windows GOARCH=arm64 go build -tags "$TAGS" -ldflags "$LDFLAGS" -o ../../dist-singbox-windows/sing-box-arm64.exe ./cmd/sing-box-whynet
+          ls -lh ../../dist-singbox-windows/
 
-          rsrc -arch 386 -ico ../assets/icon.ico -o cmd/nekobox-core/rsrc_windows_386.syso
-          CGO_ENABLED=0 GOOS=windows GOARCH=386 go build -tags "$TAGS" -ldflags "$LDFLAGS" -o "../../dist-windows/NekoBox-Windows-${VER}-x86.exe" ./cmd/nekobox-core
-          rm -f cmd/nekobox-core/rsrc_windows_386.syso
+      - name: Build & Package v2rayN WhyNet Windows EXE Installers (x64 + arm64)
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VER: ${{ steps.meta.outputs.version }}
+          SEMVER: ${{ steps.meta.outputs.semver }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $distDir = Join-Path $env:GITHUB_WORKSPACE 'dist-windows'
+          New-Item -ItemType Directory -Force -Path $distDir | Out-Null
+          $scriptPath = Join-Path $env:GITHUB_WORKSPACE 'v2rayN-app/scripts/package-windows.ps1'
 
-          rsrc -arch arm64 -ico ../assets/icon.ico -o cmd/nekobox-core/rsrc_windows_arm64.syso
-          CGO_ENABLED=0 GOOS=windows GOARCH=arm64 go build -tags "$TAGS" -ldflags "$LDFLAGS" -o "../../dist-windows/NekoBox-Windows-${VER}-arm64.exe" ./cmd/nekobox-core
-          rm -f cmd/nekobox-core/rsrc_windows_arm64.syso
+          foreach ($arch in @('x64', 'arm64')) {
+            $singBin = Join-Path $env:GITHUB_WORKSPACE "dist-singbox-windows/sing-box-$arch.exe"
+            & $scriptPath -Arch $arch -Flavor wpf -Version $env:SEMVER -Output $distDir -CustomSingBoxPath $singBin
+            if (-not $?) { throw "Windows $arch installer packaging failed." }
+            $rawSuffix = if ($arch -eq 'x64') { '64' } else { 'arm64' }
+            $srcExe = Join-Path $distDir "v2rayN-windows-$rawSuffix.exe"
+            $dstExe = Join-Path $distDir "v2rayN-WhyNet-$($env:VER)-windows-$arch.exe"
+            Move-Item -LiteralPath $srcExe -Destination $dstExe -Force
+          }
 
-          ls -lh ../../dist-windows/
-          (cd ../../dist-windows && sha256sum *.exe > SHA256SUMS-windows.txt && cat SHA256SUMS-windows.txt)
+          Get-ChildItem -LiteralPath $distDir -File -Filter '*.exe' | ForEach-Object {
+            $h = (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            "$h  $($_.Name)"
+          } | Set-Content -LiteralPath (Join-Path $distDir 'SHA256SUMS-windows.txt') -Encoding ascii
+          Get-Content -LiteralPath (Join-Path $distDir 'SHA256SUMS-windows.txt')
 
       - name: Upload Windows Artifacts
         uses: actions/upload-artifact@v4
@@ -423,7 +479,7 @@ jobs:
           sha256sum "${ASSETS[@]}" > SHA256SUMS.txt
           cat SHA256SUMS.txt
 
-          TITLE="NekoBox ${TAG} (macOS + Windows + OpenWrt + Android)"
+          TITLE="NekoBox + v2rayN WhyNet ${TAG} (Android APK + macOS DMG + Windows EXE + OpenWrt)"
           if [ "$ANDROID_ONLY" = "true" ]; then
             TITLE="NekoBox ${TAG} (Android APK)"
           fi

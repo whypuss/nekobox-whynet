@@ -1,6 +1,6 @@
 module libcore
 
-go 1.27.5
+go 1.25.0
 
 require (
 	github.com/AFK-in-RL/tsubasa v1.312.25
@@ -84,3 +84,5 @@ require (
 replace github.com/matsuridayo/libneko => ../../libneko
 
 replace github.com/sagernet/sing-box => ../../sing-box
+
+replace github.com/AFK-in-RL/tsubasa => ../../tsubasa

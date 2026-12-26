@@ -26,4 +26,11 @@ popd
 
 ####
 
+if [ ! -d "tsubasa" ]; then
+  git clone --depth 1 --branch v1.312.25 https://github.com/AFK-in-RL/tsubasa.git
+fi
+sed -i 's/^go 1\.27\.[0-9]*/go 1.25.0/' tsubasa/go.mod
+
+####
+
 popd

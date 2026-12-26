@@ -180,7 +180,7 @@ jobs:
         run: |
           TAGS="with_gvisor,with_quic,with_wireguard,with_utls,with_clash_api,with_v2ray_api"
           (cd mac/core && go test -v -tags "$TAGS" -ldflags "-checklinkname=0" ./internal/whynet/... ./cmd/sing-box-whynet/...)
-          dotnet test v2rayN-app/v2rayN/ServiceLib.Tests/ServiceLib.Tests.csproj -c Release --filter "FullyQualifiedName~WhyNetFmtTests"
+          (cd v2rayN-app && dotnet test --project ./v2rayN/ServiceLib.Tests -c Release -- --treenode-filter "/*/*/WhyNetFmtTests/*")
 
       - name: Build Custom sing-box-whynet (arm64 + amd64)
         working-directory: mac/core
@@ -289,7 +289,7 @@ jobs:
         run: |
           TAGS="with_gvisor,with_quic,with_wireguard,with_utls,with_clash_api,with_v2ray_api"
           (cd mac/core && go test -v -tags "$TAGS" -ldflags "-checklinkname=0" ./internal/whynet/... ./cmd/sing-box-whynet/...)
-          dotnet test v2rayN-app/v2rayN/ServiceLib.Tests/ServiceLib.Tests.csproj -c Release --filter "FullyQualifiedName~WhyNetFmtTests"
+          (cd v2rayN-app && dotnet test --project ./v2rayN/ServiceLib.Tests -c Release -- --treenode-filter "/*/*/WhyNetFmtTests/*")
 
       - name: Build Custom sing-box-whynet.exe (amd64 + arm64)
         working-directory: mac/core

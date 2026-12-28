@@ -89,6 +89,7 @@ func nekoboxAndroidOutboundRegistry() *outbound.Registry {
 	masque.RegisterOutbound(registry)
 	snell.RegisterOutbound(registry)
 	naive.RegisterOutbound(registry)
+	tsubasa.ProtectFD = boxPlatformInterfaceInstance.AutoDetectInterfaceControl
 	tsubasa.RegisterOutbound(registry)
 
 	hysteria.RegisterOutbound(registry)

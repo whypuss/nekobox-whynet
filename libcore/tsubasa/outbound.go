@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/AFK-in-RL/tsubasa/crypto"
@@ -22,6 +23,11 @@ import (
 )
 
 const Type = "tsubasa"
+
+// ProtectFD is set by libcore on Android so every UDP socket opened by
+// tsubasa's relay.Client calls VpnService.protect(fd) via cfg.Control,
+// preventing VPN TUN routing loops.
+var ProtectFD func(fd int) error
 
 type Options struct {
 	option.DialerOptions
@@ -176,6 +182,18 @@ func (o *Outbound) buildRelayConfig() (relay.Config, time.Duration, error) {
 		Transport:  transport,
 		Reorder:    true,
 		Paths:      paths,
+	}
+	if ProtectFD != nil {
+		protect := ProtectFD
+		cfg.Control = func(_, _ string, c syscall.RawConn) error {
+			var protectErr error
+			if err := c.Control(func(fd uintptr) {
+				protectErr = protect(int(fd))
+			}); err != nil {
+				return err
+			}
+			return protectErr
+		}
 	}
 	cfg.Calib.DiscoverMTU = true
 	if err := cfg.Validate(); err != nil {
@@ -344,9 +362,13 @@ func (o *Outbound) ListenPacket(ctx context.Context, destination M.Socksaddr) (n
 		if err != nil {
 			return nil, err
 		}
-		return &udpFlowPacketConn{flow: flow, remote: destination.UDPAddr()}, nil
+		var remote net.Addr = destination
+		if !destination.IsFqdn() {
+			remote = destination.UDPAddr()
+		}
+		return &udpFlowPacketConn{flow: flow, remote: remote}, nil
 	}
-	return nil, errors.New("tsubasa ListenPacket requires destination address")
+	return &udpLazyFlowPacketConn{client: sess.client}, nil
 }
 
 func (o *Outbound) Close() error {
@@ -416,3 +438,113 @@ func (c *udpFlowPacketConn) LocalAddr() net.Addr                { return &net.UD
 func (c *udpFlowPacketConn) SetDeadline(t time.Time) error      { return c.flow.SetReadDeadline(t) }
 func (c *udpFlowPacketConn) SetReadDeadline(t time.Time) error  { return c.flow.SetReadDeadline(t) }
 func (c *udpFlowPacketConn) SetWriteDeadline(_ time.Time) error { return nil }
+
+type udpLazyFlowPacketConn struct {
+	client *relay.Client
+	mu     sync.Mutex
+	flow   relay.DatagramFlow
+	remote net.Addr
+	ready  chan struct{}
+	closed bool
+}
+
+func (c *udpLazyFlowPacketConn) ensureReadyChan() chan struct{} {
+	if c.ready == nil {
+		c.ready = make(chan struct{})
+	}
+	return c.ready
+}
+
+func (c *udpLazyFlowPacketConn) WriteTo(p []byte, addr net.Addr) (int, error) {
+	c.mu.Lock()
+	if c.closed {
+		c.mu.Unlock()
+		return 0, net.ErrClosed
+	}
+	flow := c.flow
+	if flow == nil {
+		if addr == nil {
+			c.mu.Unlock()
+			return 0, errors.New("tsubasa WriteTo requires destination address")
+		}
+		var err error
+		flow, err = c.client.OpenUDP(addr.String())
+		if err != nil {
+			c.mu.Unlock()
+			return 0, err
+		}
+		c.flow = flow
+		c.remote = addr
+		ch := c.ensureReadyChan()
+		close(ch)
+	}
+	c.mu.Unlock()
+	if err := flow.SendDatagram(p); err != nil {
+		return 0, err
+	}
+	return len(p), nil
+}
+
+func (c *udpLazyFlowPacketConn) ReadFrom(p []byte) (int, net.Addr, error) {
+	c.mu.Lock()
+	if c.closed {
+		c.mu.Unlock()
+		return 0, nil, net.ErrClosed
+	}
+	flow := c.flow
+	remote := c.remote
+	var ch chan struct{}
+	if flow == nil {
+		ch = c.ensureReadyChan()
+	}
+	c.mu.Unlock()
+	if flow == nil {
+		<-ch
+		c.mu.Lock()
+		if c.closed || c.flow == nil {
+			c.mu.Unlock()
+			return 0, nil, net.ErrClosed
+		}
+		flow = c.flow
+		remote = c.remote
+		c.mu.Unlock()
+	}
+	b, err := flow.ReadDatagram()
+	if err != nil {
+		return 0, nil, err
+	}
+	return copy(p, b), remote, nil
+}
+
+func (c *udpLazyFlowPacketConn) Close() error {
+	c.mu.Lock()
+	if c.closed {
+		c.mu.Unlock()
+		return nil
+	}
+	c.closed = true
+	flow := c.flow
+	if flow == nil && c.ready != nil {
+		close(c.ready)
+	}
+	c.mu.Unlock()
+	if flow != nil {
+		return flow.Close()
+	}
+	return nil
+}
+
+func (c *udpLazyFlowPacketConn) LocalAddr() net.Addr { return &net.UDPAddr{IP: net.IPv4zero} }
+func (c *udpLazyFlowPacketConn) SetDeadline(t time.Time) error {
+	return c.SetReadDeadline(t)
+}
+func (c *udpLazyFlowPacketConn) SetReadDeadline(t time.Time) error {
+	c.mu.Lock()
+	flow := c.flow
+	c.mu.Unlock()
+	if flow != nil {
+		return flow.SetReadDeadline(t)
+	}
+	return nil
+}
+func (c *udpLazyFlowPacketConn) SetWriteDeadline(_ time.Time) error { return nil }

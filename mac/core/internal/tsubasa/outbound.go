@@ -17,8 +17,10 @@ import (
 	"github.com/sagernet/sing-box/common/dialer"
 	"github.com/sagernet/sing-box/log"
 	"github.com/sagernet/sing-box/option"
+	"github.com/sagernet/sing/common/control"
 	M "github.com/sagernet/sing/common/metadata"
 	N "github.com/sagernet/sing/common/network"
+	"github.com/sagernet/sing/service"
 )
 
 const Type = "tsubasa"
@@ -83,8 +85,9 @@ func (s *session) close() {
 
 type Outbound struct {
 	outbound.Adapter
-	dialer N.Dialer
-	opts   Options
+	dialer      N.Dialer
+	controlFunc control.Func
+	opts        Options
 
 	baseCtx    context.Context
 	baseCancel context.CancelFunc
@@ -106,14 +109,55 @@ func NewOutbound(ctx context.Context, _ adapter.Router, _ log.ContextLogger, tag
 	if err != nil {
 		return nil, err
 	}
+	ctrl := buildSocketControl(ctx, opts.DialerOptions)
 	baseCtx, baseCancel := context.WithCancel(context.Background())
 	return &Outbound{
-		Adapter:    outbound.NewAdapterWithDialerOptions(Type, tag, []string{N.NetworkTCP, N.NetworkUDP}, opts.DialerOptions),
-		dialer:     outboundDialer,
-		opts:       opts,
-		baseCtx:    baseCtx,
-		baseCancel: baseCancel,
+		Adapter:     outbound.NewAdapterWithDialerOptions(Type, tag, []string{N.NetworkTCP, N.NetworkUDP}, opts.DialerOptions),
+		dialer:      outboundDialer,
+		controlFunc: ctrl,
+		opts:        opts,
+		baseCtx:     baseCtx,
+		baseCancel:  baseCancel,
 	}, nil
+}
+
+func buildSocketControl(ctx context.Context, opts option.DialerOptions) control.Func {
+	networkManager := service.FromContext[adapter.NetworkManager](ctx)
+	platformInterface := service.FromContext[adapter.PlatformInterface](ctx)
+	var ctrl control.Func
+	var interfaceFinder control.InterfaceFinder
+	if networkManager != nil {
+		interfaceFinder = networkManager.InterfaceFinder()
+	} else {
+		interfaceFinder = control.NewDefaultInterfaceFinder()
+	}
+	if opts.BindInterface != "" {
+		ctrl = control.Append(ctrl, control.BindToInterface(interfaceFinder, opts.BindInterface, -1))
+	}
+	if opts.RoutingMark > 0 {
+		ctrl = control.Append(ctrl, control.RoutingMark(uint32(opts.RoutingMark)))
+	}
+	disableDefaultBind := opts.BindInterface != "" || opts.Inet4BindAddress != nil || opts.Inet6BindAddress != nil
+	if networkManager != nil {
+		defaultOptions := networkManager.DefaultOptions()
+		if defaultOptions.BindInterface != "" && !disableDefaultBind {
+			ctrl = control.Append(ctrl, control.BindToInterface(interfaceFinder, defaultOptions.BindInterface, -1))
+		} else if networkManager.AutoDetectInterface() && !disableDefaultBind {
+			if platformInterface != nil && platformInterface.UsePlatformNetworkInterfaces() {
+				ctrl = control.Append(ctrl, networkManager.ProtectFunc())
+			} else {
+				ctrl = control.Append(ctrl, networkManager.AutoDetectInterfaceFunc())
+			}
+		}
+		if opts.RoutingMark == 0 && defaultOptions.RoutingMark != 0 {
+			ctrl = control.Append(ctrl, control.RoutingMark(defaultOptions.RoutingMark))
+		}
+		ctrl = control.Append(ctrl, networkManager.AutoRedirectOutputMarkFunc())
+	}
+	if opts.ProtectPath != "" {
+		ctrl = control.Append(ctrl, control.ProtectPath(opts.ProtectPath))
+	}
+	return ctrl
 }
 
 func (o *Outbound) Start(stage adapter.StartStage, scope *adapter.Scope) error {
@@ -183,6 +227,7 @@ func (o *Outbound) buildRelayConfig() (relay.Config, time.Duration, error) {
 		Look:       look,
 		LookName:   strings.TrimSpace(o.opts.SNI),
 		Transport:  transport,
+		Control:    o.controlFunc,
 		Reorder:    true,
 		Paths:      paths,
 	}
@@ -354,9 +399,13 @@ func (o *Outbound) ListenPacket(ctx context.Context, destination M.Socksaddr) (n
 		if err != nil {
 			return nil, err
 		}
-		return &udpFlowPacketConn{flow: flow, remote: destination.UDPAddr()}, nil
+		var remote net.Addr = destination
+		if !destination.IsFqdn() {
+			remote = destination.UDPAddr()
+		}
+		return &udpFlowPacketConn{flow: flow, remote: remote}, nil
 	}
-	return nil, errors.New("tsubasa ListenPacket requires destination address")
+	return &udpLazyFlowPacketConn{client: sess.client}, nil
 }
 
 func (o *Outbound) Close() error {
@@ -428,3 +477,113 @@ func (c *udpFlowPacketConn) LocalAddr() net.Addr                { return &net.UD
 func (c *udpFlowPacketConn) SetDeadline(t time.Time) error      { return c.flow.SetReadDeadline(t) }
 func (c *udpFlowPacketConn) SetReadDeadline(t time.Time) error  { return c.flow.SetReadDeadline(t) }
 func (c *udpFlowPacketConn) SetWriteDeadline(_ time.Time) error { return nil }
+
+type udpLazyFlowPacketConn struct {
+	client *relay.Client
+	mu     sync.Mutex
+	flow   relay.DatagramFlow
+	remote net.Addr
+	ready  chan struct{}
+	closed bool
+}
+
+func (c *udpLazyFlowPacketConn) ensureReadyChan() chan struct{} {
+	if c.ready == nil {
+		c.ready = make(chan struct{})
+	}
+	return c.ready
+}
+
+func (c *udpLazyFlowPacketConn) WriteTo(p []byte, addr net.Addr) (int, error) {
+	c.mu.Lock()
+	if c.closed {
+		c.mu.Unlock()
+		return 0, net.ErrClosed
+	}
+	flow := c.flow
+	if flow == nil {
+		if addr == nil {
+			c.mu.Unlock()
+			return 0, errors.New("tsubasa WriteTo requires destination address")
+		}
+		var err error
+		flow, err = c.client.OpenUDP(addr.String())
+		if err != nil {
+			c.mu.Unlock()
+			return 0, err
+		}
+		c.flow = flow
+		c.remote = addr
+		ch := c.ensureReadyChan()
+		close(ch)
+	}
+	c.mu.Unlock()
+	if err := flow.SendDatagram(p); err != nil {
+		return 0, err
+	}
+	return len(p), nil
+}
+
+func (c *udpLazyFlowPacketConn) ReadFrom(p []byte) (int, net.Addr, error) {
+	c.mu.Lock()
+	if c.closed {
+		c.mu.Unlock()
+		return 0, nil, net.ErrClosed
+	}
+	flow := c.flow
+	remote := c.remote
+	var ch chan struct{}
+	if flow == nil {
+		ch = c.ensureReadyChan()
+	}
+	c.mu.Unlock()
+	if flow == nil {
+		<-ch
+		c.mu.Lock()
+		if c.closed || c.flow == nil {
+			c.mu.Unlock()
+			return 0, nil, net.ErrClosed
+		}
+		flow = c.flow
+		remote = c.remote
+		c.mu.Unlock()
+	}
+	b, err := flow.ReadDatagram()
+	if err != nil {
+		return 0, nil, err
+	}
+	return copy(p, b), remote, nil
+}
+
+func (c *udpLazyFlowPacketConn) Close() error {
+	c.mu.Lock()
+	if c.closed {
+		c.mu.Unlock()
+		return nil
+	}
+	c.closed = true
+	flow := c.flow
+	if flow == nil && c.ready != nil {
+		close(c.ready)
+	}
+	c.mu.Unlock()
+	if flow != nil {
+		return flow.Close()
+	}
+	return nil
+}
+
+func (c *udpLazyFlowPacketConn) LocalAddr() net.Addr { return &net.UDPAddr{IP: net.IPv4zero} }
+func (c *udpLazyFlowPacketConn) SetDeadline(t time.Time) error {
+	return c.SetReadDeadline(t)
+}
+func (c *udpLazyFlowPacketConn) SetReadDeadline(t time.Time) error {
+	c.mu.Lock()
+	flow := c.flow
+	c.mu.Unlock()
+	if flow != nil {
+		return flow.SetReadDeadline(t)
+	}
+	return nil
+}
+func (c *udpLazyFlowPacketConn) SetWriteDeadline(_ time.Time) error { return nil }

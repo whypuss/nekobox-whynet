@@ -25,6 +25,7 @@ import moe.matsuri.nb4a.Protocols
 import moe.matsuri.nb4a.proxy.anytls.AnyTLSBean
 import moe.matsuri.nb4a.proxy.whynet.WhyNetBean
 import moe.matsuri.nb4a.proxy.masque.MasqueBean
+import moe.matsuri.nb4a.proxy.tsubasa.TsubasaBean
 import moe.matsuri.nb4a.proxy.snell.SnellBean
 import moe.matsuri.nb4a.proxy.config.ConfigBean
 import moe.matsuri.nb4a.utils.Util
@@ -546,6 +547,30 @@ object RawUpdater : GroupUpdater() {
                                         opt.value.toString() == "true" || opt.value.toString() == "1"
                                     "up", "up-mbps" -> bean.upMbps = opt.value.toString().toIntOrNull() ?: 0
                                     "down", "down-mbps" -> bean.downMbps = opt.value.toString().toIntOrNull() ?: 0
+                                }
+                            }
+                            proxies.add(bean)
+                        }
+
+                        "tsubasa" -> {
+                            val bean = TsubasaBean()
+                            for (opt in proxy) {
+                                if (opt.value == null) continue
+                                when (opt.key.replace("_", "-")) {
+                                    "name" -> bean.name = opt.value.toString()
+                                    "server" -> bean.serverAddress = opt.value.toString()
+                                    "port" -> bean.serverPort = opt.value.toString().toIntOrNull() ?: 15300
+                                    "password" -> bean.password = opt.value.toString()
+                                    "transport", "wire-transport" -> bean.transport = opt.value.toString()
+                                    "obfs", "obfs-prefix" -> bean.obfs = opt.value.toString()
+                                    "look" -> bean.look = opt.value.toString()
+                                    "sni" -> bean.sni = opt.value.toString()
+                                    "also" -> bean.also = opt.value.toString()
+                                    "via" -> bean.via = opt.value.toString()
+                                    "fec" -> bean.fec =
+                                        opt.value.toString() == "true" || opt.value.toString() == "1"
+                                    "mtu" -> bean.mtu = opt.value.toString().toIntOrNull() ?: 1452
+                                    "paths" -> bean.paths = opt.value.toString().toIntOrNull() ?: 1
                                 }
                             }
                             proxies.add(bean)

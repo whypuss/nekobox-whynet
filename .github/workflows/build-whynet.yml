@@ -490,6 +490,12 @@ jobs:
           cat > "$NOTES_FILE" <<EOF
           ## ${TITLE}
 
+          ### 原生支援協議（全平台：Android APK / v2rayN macOS DMG / v2rayN Windows EXE / OpenWrt）
+          - **WhyNet**（\`whynet://\`，防 DPI + 小 NAT 優化）
+          - **Tsubasa**（\`tsubasa://\`，FEC/HARQ 抗高丟包 + 多路徑混淆流協議）
+          - **WARP MASQUE H3**（\`masque://\` + Clash H3 YAML，HTTP/3 CONNECT-IP）
+          - **AnyTLS / NaiveProxy / Snell v6 / VLESS-REALITY / Hysteria2 / TUIC / WireGuard**
+
           ### SHA-256 校驗
           \`\`\`
           $(cat SHA256SUMS.txt)

@@ -71,6 +71,7 @@
     ["tuic", "TUIC v5"],
     ["anytls", "AnyTLS"],
     ["whynet", "WhyNet (WhyTLS + WhyUDP)"],
+    ["tsubasa", "Tsubasa (FEC + 多路径混淆流)"],
     ["naive", "NaiveProxy (H2 / H3 原生)"],
     ["wireguard", "WireGuard"],
     ["amneziawg", "AmneziaWG (Mihomo)"],
@@ -1937,7 +1938,7 @@
   function openImportDialog() {
     openModal("导入节点 / 订阅", `
       <div class="field-group">
-        <label class="field-label">支持分享链接 (whynet/vless/vmess/trojan/ss/ssr/hy2/tuic/anytls/naive+https/naive+quic/wg/awg/masque/mieru/snell)、订阅 URL、Clash YAML、sing-box JSON、Xray JSON、WireGuard .conf、usque config.json</label>
+        <label class="field-label">支持分享链接 (whynet/tsubasa/vless/vmess/trojan/ss/ssr/hy2/tuic/anytls/naive+https/naive+quic/wg/awg/masque/mieru/snell)、订阅 URL、Clash YAML、sing-box JSON、Xray JSON、WireGuard .conf、usque config.json</label>
         <textarea class="field-textarea" id="impTextArea" rows="7" placeholder="在此粘贴分享链接、多行节点或订阅 URL…"></textarea>
       </div>
     `, [
@@ -2032,8 +2033,8 @@
               <input class="field-input" id="edCred" value="${escapeHtml(["vless", "vmess", "tuic"].includes(p.type) ? gp("uuid") : p.type === "snell" ? gp("psk") : p.type === "whynet" ? gp("token", gp("password")) : gp("password", gp("privateKey")))}" />
             </div>
             <div class="field-group">
-              <label class="field-label">${p.type === "shadowsocks" || p.type === "ssr" ? "加密方式" : p.type === "vless" ? "Flow / 流控" : p.type === "hysteria2" ? "pinSHA256 证书指纹" : p.type === "whynet" ? "加速模式 (hybrid / tcp / udp)" : p.type === "snell" ? "Snell 版本 (4 / 5 / 6)" : p.type === "naive" ? "传输协议 (https / quic)" : "TLS / 安全层"}</label>
-              <input class="field-input" id="edExtra1" value="${escapeHtml(p.type === "shadowsocks" ? gp("method", "2022-blake3-aes-128-gcm") : p.type === "ssr" ? gp("cipher", "aes-256-cfb") : p.type === "vless" ? gp("flow") : p.type === "hysteria2" ? gp("pinSHA256") : p.type === "whynet" ? gp("mode", "hybrid") : p.type === "snell" ? String(gp("version", 6)) : p.type === "naive" ? gp("proto", "https") : gp("security", "tls"))}" />
+              <label class="field-label">${p.type === "shadowsocks" || p.type === "ssr" ? "加密方式" : p.type === "vless" ? "Flow / 流控" : p.type === "hysteria2" ? "pinSHA256 证书指纹" : p.type === "whynet" ? "加速模式 (hybrid / tcp / udp)" : p.type === "tsubasa" ? "混淆前缀 (tls / none)" : p.type === "snell" ? "Snell 版本 (4 / 5 / 6)" : p.type === "naive" ? "传输协议 (https / quic)" : "TLS / 安全层"}</label>
+              <input class="field-input" id="edExtra1" value="${escapeHtml(p.type === "shadowsocks" ? gp("method", "2022-blake3-aes-128-gcm") : p.type === "ssr" ? gp("cipher", "aes-256-cfb") : p.type === "vless" ? gp("flow") : p.type === "hysteria2" ? gp("pinSHA256") : p.type === "whynet" ? gp("mode", "hybrid") : p.type === "tsubasa" ? gp("obfsPrefix", "tls") : p.type === "snell" ? String(gp("version", 6)) : p.type === "naive" ? gp("proto", "https") : gp("security", "tls"))}" />
             </div>
           </div>
           <div class="form-grid-2">
@@ -2090,6 +2091,7 @@
             else if (p.type === "vless") p.params.flow = ex1;
             else if (p.type === "hysteria2") p.params.pinSHA256 = ex1;
             else if (p.type === "whynet") p.params.mode = ex1 || "hybrid";
+            else if (p.type === "tsubasa") { p.params.obfsPrefix = ex1 || "tls"; p.params.obfs = ex1 !== "none"; p.params.fec = p.params.fec !== false; }
             else if (p.type === "snell") p.params.version = Number(ex1) || 6;
             else if (p.type === "naive") p.params.proto = ex1 || "https";
             else p.params.security = ex1;
